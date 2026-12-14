@@ -1,0 +1,3 @@
+HDRI : Poly Haven (CC0, https://polyhaven.com/license).
+forest, park, sky, sunrise, dawn, sunset : réduites à 512 px par @pmndrs/assets (MIT).
+spruit_sunrise_1k, quarry_01_1k : 1024 px, copies du dépôt three.js (examples/textures/equirectangular).

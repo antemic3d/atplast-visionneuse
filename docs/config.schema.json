@@ -1,0 +1,998 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "visionneuse-3d/1",
+  "title": "Configuration d'un projet de la visionneuse 3D",
+  "type": "object",
+  "required": [
+    "modele"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "schema": {
+      "const": "visionneuse-3d/1"
+    },
+    "modele": {
+      "type": "string",
+      "description": "Chemin du .glb, relatif à ce fichier JSON"
+    },
+    "theme": {
+      "type": "string",
+      "description": "Feuille de style du projet, relative à ce fichier JSON"
+    },
+    "marque": {
+      "type": "object",
+      "properties": {
+        "nomEntreprise": {
+          "type": "string"
+        },
+        "logo": {
+          "type": "string",
+          "description": "Image du logo (PNG ou SVG), relative à ce fichier JSON"
+        },
+        "nom": {
+          "type": "string",
+          "description": "Nom du produit affiché en haut à gauche"
+        },
+        "sousTitre": {
+          "type": "string"
+        },
+        "titrePage": {
+          "type": "string",
+          "description": "Titre de l'onglet du navigateur"
+        },
+        "aideGeste": {
+          "type": "boolean",
+          "description": "false masque l'aide « Glissez pour tourner »"
+        }
+      },
+      "additionalProperties": false
+    },
+    "reglagesAutorises": {
+      "type": "boolean",
+      "description": "false bloque le panneau #reglages (livraison client)"
+    },
+    "animation": {
+      "type": "object",
+      "properties": {
+        "clip": {
+          "type": "string",
+          "description": "Nom du clip glTF d'ouverture ou de fermeture"
+        },
+        "sens": {
+          "enum": [
+            "ouverture",
+            "fermeture"
+          ],
+          "description": "Ce que montre le clip, du début à la fin"
+        },
+        "etatInitial": {
+          "enum": [
+            "ferme",
+            "ouvert"
+          ]
+        },
+        "vitesse": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "bascule": {
+          "type": "boolean",
+          "description": "false masque la bascule fermé / ouvert"
+        },
+        "libelles": {
+          "type": "object",
+          "properties": {
+            "ferme": {
+              "type": "string"
+            },
+            "ouvert": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "niveaux": {
+      "type": "object",
+      "description": "Repères de hauteur ; chaque clé (sauf « etendue ») crée un bouton d'outil",
+      "properties": {
+        "etendue": {
+          "type": "object",
+          "properties": {
+            "xMin": {
+              "type": "number"
+            },
+            "xMax": {
+              "type": "number"
+            },
+            "zMin": {
+              "type": "number"
+            },
+            "zMax": {
+              "type": "number"
+            }
+          }
+        }
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "hauteur"
+        ],
+        "properties": {
+          "hauteur": {
+            "type": "number",
+            "description": "En mètres"
+          },
+          "libelle": {
+            "type": "string"
+          },
+          "couleur": {
+            "type": "string"
+          },
+          "couleurTrait": {
+            "type": "string"
+          },
+          "opacite": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "libelleEnDessous": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "roles": {
+      "type": "object",
+      "description": "Rôle → noms d'objets Blender (complété par extras.role de l'add-on)",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "masques": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Objets toujours cachés"
+    },
+    "sousSol": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Objets visibles seulement avec l'effet solCoupe"
+    },
+    "materiaux": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "couleur": {
+            "type": "string"
+          },
+          "metal": {
+            "type": "number"
+          },
+          "rugosite": {
+            "type": "number"
+          },
+          "decoupe": {
+            "type": "boolean",
+            "description": "Alpha en découpe nette (feuillage)"
+          },
+          "opaque": {
+            "type": "boolean",
+            "description": "Ignore l'alpha de la texture"
+          }
+        }
+      }
+    },
+    "vigne": {
+      "type": "object",
+      "properties": {
+        "opaciteTransparente": {
+          "type": "number"
+        },
+        "teinteTransparente": {
+          "type": "string"
+        }
+      }
+    },
+    "surbrillance": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Rôle → couleur de surbrillance"
+    },
+    "points": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "numero",
+          "titre",
+          "ancre"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]+$"
+          },
+          "numero": {
+            "type": "integer"
+          },
+          "court": {
+            "type": "string",
+            "description": "Libellé de la barre du bas (un ou deux mots)"
+          },
+          "titre": {
+            "type": "string"
+          },
+          "sousTitre": {
+            "type": "string"
+          },
+          "texte": {
+            "type": "string"
+          },
+          "ancre": {
+            "type": "object",
+            "properties": {
+              "point": {
+                "$ref": "#/$defs/vec3"
+              },
+              "noeud": {
+                "type": "string"
+              },
+              "decalage": {
+                "$ref": "#/$defs/vec3"
+              }
+            }
+          },
+          "effets": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(vigneOpaque|solCoupe|niveau:[A-Za-z0-9_-]+|surbrillance:[A-Za-z0-9_-]+)$"
+            }
+          },
+          "vue": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "position",
+                  "cible"
+                ],
+                "properties": {
+                  "position": {
+                    "$ref": "#/$defs/vec3"
+                  },
+                  "cible": {
+                    "$ref": "#/$defs/vec3"
+                  }
+                }
+              }
+            ],
+            "description": "Nom d'une vue de config.vues, vue propre au point { position, cible } (cible = pivot), ou null"
+          },
+          "etat": {
+            "enum": [
+              "tous",
+              "ferme",
+              "ouvert"
+            ]
+          },
+          "vueBloquee": {
+            "type": "boolean",
+            "description": "Caméra figée (ni rotation, ni déplacement, ni zoom) sur la vue du point"
+          }
+        }
+      }
+    },
+    "cotes": {
+      "type": "object",
+      "properties": {
+        "ferme": {
+          "$ref": "#/$defs/listeCotes"
+        },
+        "ouvert": {
+          "$ref": "#/$defs/listeCotes"
+        }
+      }
+    },
+    "vues": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "libelle"
+        ],
+        "properties": {
+          "libelle": {
+            "type": "string"
+          },
+          "position": {
+            "$ref": "#/$defs/vec3"
+          },
+          "cible": {
+            "$ref": "#/$defs/vec3"
+          },
+          "cibleNoeud": {
+            "type": "string"
+          },
+          "decalage": {
+            "$ref": "#/$defs/vec3"
+          },
+          "bloquee": {
+            "type": "boolean",
+            "description": "Caméra figée quand on choisit cette vue"
+          }
+        }
+      }
+    },
+    "barreVues": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "vueInitiale": {
+      "type": "string"
+    },
+    "rendu": {
+      "type": "object",
+      "description": "Produit par le panneau #reglages (Télécharger la configuration)",
+      "properties": {
+        "toneMapping": {
+          "enum": [
+            "AgX",
+            "ACESFilmic",
+            "Neutral"
+          ]
+        },
+        "exposition": {
+          "type": "number"
+        },
+        "saturation": {
+          "type": "number"
+        },
+        "contraste": {
+          "type": "number"
+        },
+        "luminosite": {
+          "type": "number"
+        },
+        "hdri": {
+          "type": "object",
+          "properties": {
+            "nom": {
+              "enum": [
+                "studio",
+                "spruit",
+                "quarry",
+                "forest",
+                "park",
+                "sky",
+                "sunrise",
+                "dawn",
+                "sunset"
+              ]
+            },
+            "intensite": {
+              "type": "number"
+            },
+            "rotation": {
+              "type": "number"
+            },
+            "fond": {
+              "enum": [
+                "ciel",
+                "hdri"
+              ]
+            },
+            "flou": {
+              "type": "number"
+            }
+          }
+        },
+        "lumieres": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "type",
+              "position"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "nom": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "soleil",
+                  "ponctuelle",
+                  "spot"
+                ]
+              },
+              "couleur": {
+                "type": "string"
+              },
+              "intensite": {
+                "type": "number"
+              },
+              "position": {
+                "$ref": "#/$defs/vec3"
+              },
+              "ombre": {
+                "type": "boolean"
+              },
+              "angle": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "nettete": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Accentuation des contours (0 = désactivée)"
+        },
+        "grain": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.2,
+          "description": "Grain d'image (0 = désactivé)"
+        },
+        "mesures": {
+          "type": "object",
+          "description": "Mode Dimensions",
+          "properties": {
+            "epaisseur": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Épaisseur des traits de cote (m)"
+            },
+            "opaciteVigne": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Opacité de la végétation quand les cotes sont affichées"
+            },
+            "couleur": {
+              "type": "string"
+            },
+            "etiquetteFond": {
+              "type": "string"
+            },
+            "etiquetteTexte": {
+              "type": "string"
+            },
+            "etiquetteBordure": {
+              "type": "string"
+            },
+            "etiquettePolice": {
+              "enum": [
+                "Geist",
+                "Helvetica",
+                "Arial",
+                "Georgia",
+                "Système",
+                "Mono"
+              ]
+            },
+            "ecartementX": {
+              "type": "number",
+              "description": "Éloignement des cotes sur l'axe X (le long du rang), en m"
+            },
+            "ecartementY": {
+              "type": "number",
+              "description": "Éloignement des cotes sur l'axe Y (en hauteur), en m"
+            },
+            "ecartementZ": {
+              "type": "number",
+              "description": "Éloignement des cotes sur l'axe Z (en travers), en m"
+            },
+            "longueurX": {
+              "type": "number",
+              "description": "Décalage des traits de longueur sur l'axe X (m)"
+            },
+            "longueurY": {
+              "type": "number",
+              "description": "Décalage des traits de longueur sur l'axe Y (m)"
+            },
+            "longueurZ": {
+              "type": "number",
+              "description": "Décalage des traits de longueur sur l'axe Z (m)"
+            },
+            "largeurX": {
+              "type": "number",
+              "description": "Décalage des traits de largeur sur l'axe X (m)"
+            },
+            "largeurY": {
+              "type": "number",
+              "description": "Décalage des traits de largeur sur l'axe Y (m)"
+            },
+            "largeurZ": {
+              "type": "number",
+              "description": "Décalage des traits de largeur sur l'axe Z (m)"
+            },
+            "hauteurX": {
+              "type": "number",
+              "description": "Décalage des traits de hauteur sur l'axe X (m)"
+            },
+            "hauteurY": {
+              "type": "number",
+              "description": "Décalage des traits de hauteur sur l'axe Y (m)"
+            },
+            "hauteurZ": {
+              "type": "number",
+              "description": "Décalage des traits de hauteur sur l'axe Z (m)"
+            },
+            "longueurEtiquetteY": {
+              "type": "number",
+              "description": "Décalage Y des vignettes des traits de longueur (m)"
+            },
+            "largeurEtiquetteY": {
+              "type": "number",
+              "description": "Décalage Y des vignettes des traits de largeur (m)"
+            },
+            "hauteurEtiquetteY": {
+              "type": "number",
+              "description": "Décalage Y des vignettes des traits de hauteur (m)"
+            },
+            "longueurEtiquetteX": {
+              "type": "number",
+              "description": "Décalage X des vignettes des traits de longueur (m)"
+            },
+            "longueurEtiquetteZ": {
+              "type": "number",
+              "description": "Décalage Z des vignettes des traits de longueur (m)"
+            },
+            "largeurEtiquetteX": {
+              "type": "number",
+              "description": "Décalage X des vignettes des traits de largeur (m)"
+            },
+            "largeurEtiquetteZ": {
+              "type": "number",
+              "description": "Décalage Z des vignettes des traits de largeur (m)"
+            },
+            "hauteurEtiquetteX": {
+              "type": "number",
+              "description": "Décalage X des vignettes des traits de hauteur (m)"
+            },
+            "hauteurEtiquetteZ": {
+              "type": "number",
+              "description": "Décalage Z des vignettes des traits de hauteur (m)"
+            },
+            "etiquetteTaille": {
+              "type": "number",
+              "minimum": 6,
+              "description": "Taille du texte des vignettes de cote (px)"
+            }
+          }
+        },
+        "vigne": {
+          "type": "object",
+          "properties": {
+            "opacite": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Opacité de la végétation hors mesures (1 = opaque)"
+            }
+          }
+        },
+        "points": {
+          "type": "object",
+          "description": "Repères 3D et leurs étiquettes",
+          "properties": {
+            "fond": {
+              "type": "string"
+            },
+            "texte": {
+              "type": "string"
+            },
+            "bordure": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "null = couleur du thème"
+            },
+            "police": {
+              "enum": [
+                "Geist",
+                "Helvetica",
+                "Arial",
+                "Georgia",
+                "Système",
+                "Mono"
+              ]
+            },
+            "taille": {
+              "type": "number",
+              "minimum": 6,
+              "description": "Taille du texte des étiquettes (px)"
+            }
+          }
+        },
+        "niveaux": {
+          "type": "object",
+          "description": "Réglages des repères de hauteur, par id de niveau (rognage, palissage…). Clé absente = valeur de la config.",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "couleurTrait": {
+                "type": "string"
+              },
+              "epaisseurTrait": {
+                "type": "number",
+                "minimum": 0,
+                "description": "m"
+              },
+              "longueur": {
+                "type": "number",
+                "minimum": 0,
+                "description": "m"
+              },
+              "ligneX": {
+                "type": "number"
+              },
+              "ligneY": {
+                "type": "number"
+              },
+              "ligneZ": {
+                "type": "number"
+              },
+              "couleurPlan": {
+                "type": "string"
+              },
+              "opacitePlan": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "coteCouleur": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "coteEpaisseur": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "coteX": {
+                "type": "number",
+                "description": "Depuis le début du rang (m)"
+              },
+              "coteY": {
+                "type": "number"
+              },
+              "coteZ": {
+                "type": "number"
+              },
+              "libelleY": {
+                "type": "number",
+                "description": "Décalage Y du libellé (m)"
+              },
+              "coteEtiquetteY": {
+                "type": "number",
+                "description": "Décalage Y de la vignette de cote (m)"
+              },
+              "libelleX": {
+                "type": "number",
+                "description": "Décalage X du libellé (m)"
+              },
+              "coteEtiquetteX": {
+                "type": "number",
+                "description": "Décalage X de la vignette de cote (m)"
+              },
+              "libelleZ": {
+                "type": "number",
+                "description": "Décalage Z du libellé (m)"
+              },
+              "coteEtiquetteZ": {
+                "type": "number",
+                "description": "Décalage Z de la vignette de cote (m)"
+              },
+              "libelleTaille": {
+                "type": "number",
+                "minimum": 6,
+                "description": "px"
+              },
+              "coteEtiquetteTaille": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "px ; null = taille des mesures"
+              },
+              "libelleFond": {
+                "type": "string"
+              },
+              "libelleTexte": {
+                "type": "string"
+              },
+              "libelleBordure": {
+                "type": "string"
+              },
+              "libellePolice": {
+                "type": "string"
+              },
+              "coteEtiquetteFond": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "null = valeur des mesures"
+              },
+              "coteEtiquetteTexte": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "null = valeur des mesures"
+              },
+              "coteEtiquetteBordure": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "null = valeur des mesures"
+              },
+              "coteEtiquettePolice": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "null = valeur des mesures"
+              }
+            }
+          }
+        },
+        "mesuresDeploye": {
+          "type": "object",
+          "description": "Réglages des mesures pour la toile déployée : mêmes clés que rendu.mesures, seules les valeurs qui diffèrent ; les autres reprennent rendu.mesures"
+        }
+      }
+    },
+    "export": {
+      "type": "object",
+      "description": "Version édition : valeurs remises dans le JSON téléchargé, pour obtenir directement le JSON client",
+      "properties": {
+        "modele": {
+          "type": "string"
+        },
+        "theme": {
+          "type": "string"
+        },
+        "logo": {
+          "type": "string"
+        },
+        "reglagesAutorises": {
+          "type": "boolean"
+        },
+        "apercu": {
+          "type": "string"
+        }
+      }
+    },
+    "variantes": {
+      "type": "array",
+      "description": "Ambiances proposées (menu soleil) ; chacune mémorise un rendu complet",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "nom",
+          "rendu"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "nom": {
+            "type": "string"
+          },
+          "rendu": {
+            "$ref": "#/properties/rendu"
+          }
+        }
+      }
+    },
+    "varianteActive": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "id de l'ambiance affichée à l'ouverture"
+    },
+    "publication": {
+      "type": "object",
+      "description": "Version édition : où l'éditeur enregistre sur GitHub (jeton saisi dans l'éditeur)",
+      "properties": {
+        "depot": {
+          "type": "string"
+        },
+        "branche": {
+          "type": "string"
+        },
+        "client": {
+          "type": "string"
+        },
+        "edition": {
+          "type": "string"
+        }
+      }
+    },
+    "vueMesures": {
+      "type": "object",
+      "description": "Mode Mesure : vue de la caméra et blocage",
+      "properties": {
+        "vue": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "position",
+                "cible"
+              ],
+              "properties": {
+                "position": {
+                  "$ref": "#/$defs/vec3"
+                },
+                "cible": {
+                  "$ref": "#/$defs/vec3"
+                }
+              }
+            }
+          ],
+          "description": "Nom d'une vue de config.vues, vue propre au point { position, cible } (cible = pivot), ou null"
+        },
+        "bloquee": {
+          "type": "boolean",
+          "default": true,
+          "description": "Caméra figée en mode Mesure (vrai par défaut)"
+        },
+        "deploye": {
+          "type": "object",
+          "description": "Vue et blocage propres à la toile déployée",
+          "properties": {
+            "vue": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "position",
+                    "cible"
+                  ],
+                  "properties": {
+                    "position": {
+                      "$ref": "#/$defs/vec3"
+                    },
+                    "cible": {
+                      "$ref": "#/$defs/vec3"
+                    }
+                  }
+                }
+              ],
+              "description": "Nom d'une vue de config.vues, vue propre au point { position, cible } (cible = pivot), ou null"
+            },
+            "bloquee": {
+              "type": "boolean"
+            }
+          }
+        },
+        "duree": {
+          "type": "number",
+          "minimum": 0.1,
+          "description": "Durée des mouvements de caméra du mode Mesure (s)"
+        }
+      }
+    },
+    "apercu": {
+      "type": "string",
+      "description": "Image affichée floutée pendant le chargement (chemin relatif au JSON)"
+    },
+    "apercuVersion": {
+      "type": "number",
+      "description": "Numéro de version de l'image (contourne le cache)"
+    },
+    "module": {
+      "type": "string",
+      "description": "Module JavaScript propre au projet (relatif au JSON, même site). Il exporte demarrer(api) ; voir CONFIGURATION.md."
+    },
+    "tunnel": {
+      "type": "object",
+      "description": "Réglages du module du tunnel RFID (projets/tunnel-rfid/tunnel.js)"
+    },
+    "version": {
+      "type": "string",
+      "description": "Version des fichiers du projet (module, thème) : à changer à chaque mise à jour pour contourner le cache des navigateurs"
+    },
+    "champsPoints": {
+      "type": "array",
+      "description": "Champs numériques propres au projet, ajoutés à chaque point dans l'éditeur ({ cle, libelle, min, max, pas, defaut, aide })"
+    },
+    "vuesEditables": {
+      "type": "array",
+      "description": "Caméras propres au projet, réglables dans l'éditeur (section « Caméras du projet ») : [{ id, libelle }] → config.vues[id] (position, cible, bloquee)"
+    }
+  },
+  "$defs": {
+    "vec3": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "listeCotes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "texte",
+          "de",
+          "a"
+        ],
+        "properties": {
+          "texte": {
+            "type": "string"
+          },
+          "de": {
+            "$ref": "#/$defs/vec3"
+          },
+          "a": {
+            "$ref": "#/$defs/vec3"
+          },
+          "famille": {
+            "enum": [
+              "longueur",
+              "largeur",
+              "hauteur"
+            ],
+            "description": "Famille de réglage ; déduite de l'axe du trait si absente"
+          }
+        }
+      }
+    }
+  }
+}

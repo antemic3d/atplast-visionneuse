@@ -1,0 +1,114 @@
+/* Thème AT-PLAST — repris des fiches produit 2024 : bandeaux jaunes, titres bleus, fond industriel clair.
+   Police Barlow Semi Condensed (SIL OFL), proche du dessin technique des fiches.
+   Variables du moteur, puis panneau « La gamme », étapes du cycle et repères annotés de atplast.js. */
+@font-face { font-family: "Barlow SC"; src: url(fonts/barlow-semi-condensed-latin-400-normal.woff2) format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Barlow SC"; src: url(fonts/barlow-semi-condensed-latin-500-normal.woff2) format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Barlow SC"; src: url(fonts/barlow-semi-condensed-latin-600-normal.woff2) format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Barlow SC"; src: url(fonts/barlow-semi-condensed-latin-700-normal.woff2) format("woff2"); font-weight: 700; font-display: swap; }
+/* même police sous le nom utilisé par les écrans de la ligne (canvas) */
+@font-face { font-family: "Barlow Semi Condensed"; src: url(fonts/barlow-semi-condensed-latin-500-normal.woff2) format("woff2"); font-weight: 500; font-display: block; }
+@font-face { font-family: "Barlow Semi Condensed"; src: url(fonts/barlow-semi-condensed-latin-700-normal.woff2) format("woff2"); font-weight: 700; font-display: block; }
+
+:root {
+  --jaune: #ffb80d;
+  --jaune-clair: #ffd25c;
+  --bleu: #1550a0;
+  --nuit: #0b1b33;
+  --accent: #ffb80d;
+  --accent-texte: #0b1b33;
+  --encre: #0b1b33;
+  --encre-2: rgba(11, 27, 51, .64);
+  --verre: rgba(255, 255, 255, .8);
+  --verre-fort: rgba(255, 255, 255, .94);
+  --police: "Barlow SC", "Bahnschrift", "Segoe UI", Arial, sans-serif;
+  --fond-scene: radial-gradient(120% 95% at 55% 20%, #f3f5f7 0%, #dfe4ea 55%, #c6ced8 100%);
+  --ombre: 0 14px 38px -14px rgba(11, 27, 51, .38), 0 2px 6px -2px rgba(11, 27, 51, .16);
+}
+
+/* ---- marque du moteur ---- */
+.produit strong { font-size: 20px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--bleu); }
+.produit strong::first-letter { color: var(--bleu); }
+.produit span { font-size: 13px; color: var(--encre-2); display: flex; align-items: center; gap: 9px; margin-top: 3px; }
+.produit span::before { content: ""; width: 22px; height: 4px; border-radius: 2px; background: var(--jaune); }
+.chargement::after { content: "AT-PLAST"; order: -1; font: 700 28px var(--police); letter-spacing: .14em; color: var(--bleu); }
+.chargement .barre span { background: var(--jaune); }
+.outil[aria-pressed="true"], .outil[aria-expanded="true"] { background: var(--jaune); color: var(--nuit); }
+
+/* ---- panneau « La gamme » ---- */
+.atp-panneau { position: absolute; left: var(--marge); top: calc(var(--marge) + 62px); bottom: var(--marge); width: 318px; z-index: 5;
+  border-radius: 18px; padding: 14px 14px 12px; display: flex; flex-direction: column; gap: 10px; color: var(--encre);
+  animation: entree .5s cubic-bezier(.2, .7, .3, 1) both .15s; }
+.atp-panneau h3 { margin: 0; font-size: 12.5px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--encre-2); }
+.atp-catalogue { overflow: auto; display: grid; gap: 8px; padding-right: 2px; flex: 0 1 auto; min-height: 90px; max-height: 36vh; }
+.atp-titre-famille { margin: 0 0 4px; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--bleu);
+  display: flex; align-items: center; gap: 7px; }
+.atp-titre-famille::before { content: ""; width: 10px; height: 10px; border-radius: 2px; background: var(--jaune); }
+.atp-liste { display: flex; flex-wrap: wrap; gap: 5px; }
+.atp-produit { border: 1px solid rgba(11, 27, 51, .14); background: rgba(255, 255, 255, .7); border-radius: 999px; padding: 4px 11px;
+  font-size: 13.5px; font-weight: 500; color: var(--encre); transition: background .2s, border-color .2s; }
+.atp-produit:hover { border-color: var(--bleu); }
+.atp-produit[aria-selected="true"] { background: var(--nuit); border-color: var(--nuit); color: #fff; }
+
+.atp-fiche { border-top: 1px solid rgba(11, 27, 51, .12); padding-top: 10px; display: grid; gap: 6px; flex: 1 1 auto; align-content: start; overflow: auto; min-height: 60px; }
+.atp-famille { margin: 0; font-size: 11.5px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--encre-2); }
+.atp-nom { margin: 0; font-size: 23px; line-height: 1.05; font-weight: 700; color: var(--nuit); }
+.atp-dims { margin: 0; font-size: 14px; font-weight: 600; color: var(--bleu); }
+.atp-variantes { display: flex; gap: 6px; flex-wrap: wrap; }
+.atp-variantes[hidden] { display: none; }
+.atp-variante { border: 1.5px solid var(--bleu); background: transparent; color: var(--bleu); border-radius: 8px; padding: 3px 10px; font-size: 13px; font-weight: 600; }
+.atp-variante[aria-checked="true"] { background: var(--bleu); color: #fff; }
+.atp-points { margin: 2px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 14px; line-height: 1.3; }
+.atp-points li { display: grid; grid-template-columns: 14px 1fr; gap: 6px; }
+.atp-points li::before { content: ""; width: 8px; height: 8px; margin-top: 5px; border-radius: 2px; background: var(--jaune); }
+.atp-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; flex: none; }
+.atp-bouton { display: flex; align-items: center; justify-content: center; gap: 7px; padding: 10px 10px; border-radius: 10px; font-size: 14.5px; font-weight: 600;
+  border: 1.5px solid var(--nuit); background: #fff; color: var(--nuit); transition: background .2s, color .2s, transform .15s; }
+.atp-bouton:hover { transform: translateY(-1px); }
+.atp-bouton svg { width: 18px; height: 18px; flex: none; }
+.atp-bouton.atp-principal { background: var(--jaune); border-color: var(--jaune); color: var(--nuit); box-shadow: 0 8px 18px -10px rgba(255, 184, 13, .9); }
+.atp-bouton.atp-principal[aria-pressed="true"] { background: var(--nuit); border-color: var(--nuit); color: var(--jaune); box-shadow: none; }
+.atp-bouton[hidden] { display: none; }
+.atp-actions:has(.atp-bouton[hidden]) { grid-template-columns: 1fr; }
+
+/* ---- étapes du cycle ---- */
+.atp-etapes { position: absolute; left: calc(50% + 170px); bottom: var(--marge); transform: translateX(-50%); z-index: 5; border-radius: 999px;
+  display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 14px; max-width: calc(100% - 380px); }
+.atp-etapes[hidden] { display: none; }
+.atp-etapes ol { margin: 0; padding: 0; list-style: none; display: flex; gap: 4px; counter-reset: e; overflow: auto; }
+.atp-etapes li { counter-increment: e; white-space: nowrap; font-size: 13.5px; font-weight: 600; color: var(--encre-2); padding: 6px 10px; border-radius: 999px;
+  display: flex; align-items: center; gap: 6px; }
+.atp-etapes li::before { content: counter(e); width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 12px;
+  background: rgba(11, 27, 51, .1); color: var(--encre); }
+.atp-etapes li.en-cours { background: var(--nuit); color: #fff; }
+.atp-etapes li.en-cours::before { background: var(--jaune); color: var(--nuit); }
+.atp-etapes li.fait { color: var(--bleu); }
+.atp-etapes li.fait::before { content: "✓"; background: var(--bleu); color: #fff; }
+.atp-stop { width: 36px; height: 36px; border-radius: 50%; border: 0; background: var(--nuit); color: var(--jaune); display: grid; place-items: center; flex: none; }
+.atp-stop svg { width: 16px; height: 16px; }
+
+/* ---- repères annotés ---- */
+.atp-calque { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+.atp-filets { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.atp-filets line { stroke: var(--jaune); stroke-width: 1.6; }
+.atp-filets circle { fill: var(--jaune); stroke: var(--nuit); stroke-width: 1.5; }
+.atp-repere { position: absolute; left: 0; top: 0; max-width: 270px; padding: 8px 12px 9px 14px; border-radius: 6px; color: #fff;
+  background: rgba(11, 27, 51, .93); box-shadow: inset 4px 0 0 var(--jaune), var(--ombre); opacity: 0; transition: opacity .35s; }
+.atp-repere.vu { opacity: 1; }
+.atp-repere strong { display: block; font-size: 15px; font-weight: 600; line-height: 1.15; }
+.atp-repere span { display: block; font-size: 13px; font-weight: 500; color: var(--jaune-clair); line-height: 1.2; margin-top: 2px; }
+
+/* ---- petits écrans ---- */
+@media (max-width: 760px) {
+  .atp-panneau { top: auto; left: var(--marge); right: var(--marge); bottom: var(--marge); width: auto; max-height: 46vh; padding: 10px; gap: 6px; }
+  .atp-panneau h3, .atp-points, .atp-famille { display: none; }
+  .atp-catalogue { grid-auto-flow: column; grid-auto-columns: max-content; overflow-x: auto; overflow-y: hidden; min-height: 0; }
+  .atp-liste { flex-wrap: nowrap; }
+  .atp-nom { font-size: 18px; }
+  .atp-etapes { left: 50%; top: calc(var(--marge) + 48px); bottom: auto; max-width: calc(100% - 2 * var(--marge)); }
+  .atp-etapes li { font-size: 12px; padding: 4px 6px; }
+  .atp-etapes li:not(.en-cours) { display: none; }
+  .atp-repere { max-width: 170px; padding: 6px 9px 7px 11px; }
+  .atp-repere strong { font-size: 13px; }
+  .atp-repere span { font-size: 11.5px; }
+}
+body.integre .atp-panneau { top: var(--marge); }

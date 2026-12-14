@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Exemple d'intégration en iframe — AT-PLAST</title>
+  <style>
+    body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #0b1b33; }
+    main { max-width: 1100px; margin: 0 auto; padding: 32px 20px; }
+    .visionneuse { position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: 520px; border-radius: 14px; overflow: hidden; background: #dfe4ea; }
+    .visionneuse iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+    .actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+    button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid #c5ccd6; background: #fff; cursor: pointer; }
+    pre { background: #f3f5f7; padding: 10px; border-radius: 8px; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>La gamme AT-PLAST en 3D</h1>
+    <p>La visionneuse s'intègre avec une simple iframe. Les boutons ci-dessous la pilotent depuis la page (facultatif).</p>
+
+    <!-- ① Bloc à copier dans la page du site (adapter src) -->
+    <div class="visionneuse">
+      <iframe id="vue3d" src="visionneuse/?projet=../projets/atplast/atplast.json&embed=1"
+              title="Visionneuse 3D AT-PLAST" allow="fullscreen" loading="lazy"></iframe>
+    </div>
+
+    <!-- ② Facultatif : pilotage depuis la page -->
+    <div class="actions">
+      <button data-msg='{"type":"produit","id":"panier410","variante":"4x4"}'>Panier 410 / 4x4</button>
+      <button data-msg='{"type":"produit","id":"euro"}'>Panier EURO</button>
+      <button data-msg='{"type":"produit","id":"modul"}'>Plateaux MODUL</button>
+      <button data-msg='{"type":"demo"}'>Démonstration</button>
+      <button data-msg='{"type":"cycle"}'>Cycle de lavage</button>
+      <button data-msg='{"type":"arreter"}'>Arrêter</button>
+    </div>
+    <pre id="etat">En attente de la visionneuse…</pre>
+  </main>
+  <script>
+    const iframe = document.getElementById('vue3d');
+    for (const b of document.querySelectorAll('[data-msg]'))
+      b.addEventListener('click', () => iframe.contentWindow.postMessage(JSON.parse(b.dataset.msg), '*'));
+    window.addEventListener('message', (e) => {
+      if (e.source !== iframe.contentWindow || e.data?.source !== 'visionneuse') return;
+      document.getElementById('etat').textContent = JSON.stringify(e.data);
+    });
+  </script>
+</body>
+</html>
