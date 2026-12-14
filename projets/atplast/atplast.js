@@ -1,14 +1,16 @@
 // Module du projet AT-PLAST (chargé par le moteur « visionneuse-3d » via config.module).
 // Ajoute à l'interface du moteur :
-//   - le catalogue de la gamme AT-PLAST (familles, produits, variantes de maille) avec fiche et repères annotés ;
-//   - une démonstration par produit (anses rabattables et gerbage, couvercle, plateaux dans le panier,
-//     assemblage EURO, inserts MODUL verrouillés en 1/8 de tour, plateaux horlogers, TraçaFIX) ;
-//   - le cycle de lavage du produit choisi sur la ligne : lecture de l'étiquette code-barres, chargement,
-//     lavage avec rotation du berceau et aspersion, soufflage et égouttage, dépose robotisée (plateaux MODUL).
+//   - la gamme par rubriques (panier 410 et ses accessoires, panier 300, EURO 600 × 400 et ses accessoires, MODUL, horloger),
+//     chacune avec ses options (maille, hauteur, accessoires, nombre de plateaux), sa fiche et ses repères annotés ;
+//   - un bouton Démo par rubrique : montage pas à pas de la configuration choisie, gerbage, insert MODUL en 1/8 de tour ;
+//   - l'arrêt et la reprise de la rotation du podium ;
+//   - le cycle de lavage de la configuration affichée (même assemblage que le podium) : lecture de l'étiquette
+//     (TraçaFIX, logement EURO, repère MODUL, ou saisie opérateur s'il n'y en a pas), chargement, lavage avec rotation
+//     complète si la charge est fermée ou oscillation sinon, soufflage et égouttage, dépose robotisée des plateaux MODUL.
 // Le GLB est exporté de Blender (scripts/atp_export_glb.py) : nœuds « VX_* ». Repère Blender (X, Y, Z haut)
 // converti en three.js par B(x, y, z) = (x, z, −y).
-// API iframe (postMessage) : { type:'produit', id, variante? } · { type:'cycle' } · { type:'demo' } · { type:'arreter' } ;
-//   émet { source:'visionneuse', type:'atplast', produit, variante, etape }.
+// API iframe (postMessage) : { type:'rubrique', id, configuration? } · { type:'configuration', valeurs } · { type:'demo' } ·
+//   { type:'cycle' } · { type:'rotation', valeur } · { type:'arreter' } ; émet { source:'visionneuse', type:'atplast', rubrique, configuration, mode, etape }.
 
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
@@ -18,6 +20,8 @@ const ICONES = {
   demo: '<svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5L8 5.5Z"/></svg>',
   cycle: '<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 9"/><path d="M20 4v5h-5"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 15"/><path d="M4 20v-5h5"/></svg>',
   stop: '<svg viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/></svg>',
+  pause: '<svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg>',
+  tourner: '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v4h-4"/></svg>',
   retour: '<svg viewBox="0 0 24 24"><path d="M10 6 4 12l6 6"/><path d="M4 12h11a5 5 0 0 1 0 10h-2"/></svg>',
 };
 
@@ -264,140 +268,287 @@ export async function demarrer(api) {
     }
   }
 
+
   // -------------------------------------------------------------------------
-  // Interface : catalogue, fiche, actions, étapes du cycle
+  // Configuration : une rubrique par gamme, options (maille, accessoires) dans la rubrique
   // -------------------------------------------------------------------------
-  const produits = C.produits;
+  const rubriques = C.rubriques;
+  const familles = [...new Set(rubriques.map((r) => r.famille))];
+  const confs = {};          // configuration retenue par rubrique (conservée quand on change de rubrique)
+  for (const r of rubriques) {
+    confs[r.id] = {};
+    for (const o of r.options ?? []) confs[r.id][o.id] = o.defaut ?? (o.type === 'interrupteur' ? false : o.valeurs[0].id);
+  }
+  let rub = null, mode = 'presentation', etapeCourante = null;
+  const conf = () => confs[rub.id];
+  const option = (id) => rub.options?.find((o) => o.id === id);
+  const valeur = (id) => { const o = option(id); return o?.valeurs?.find((v) => v.id === conf()[id]); };
+  // une option peut dépendre d'une autre : { "siPas": { "separation": "croisillons" } } (désactivée sinon)
+  function optionActive(o) {
+    for (const [k, v] of Object.entries(o.siPas ?? {})) if (conf()[k] === v) return false;
+    return true;
+  }
+
+  // -------------------------------------------------------------------------
+  // Interface
+  // -------------------------------------------------------------------------
   const panneau = document.createElement('section');
   panneau.className = 'atp-panneau verre';
   panneau.setAttribute('aria-label', 'Gamme AT-PLAST');
   panneau.innerHTML = `
-    <h3>La gamme</h3>
-    <div class="atp-catalogue" role="listbox" aria-label="Produits"></div>
-    <div class="atp-fiche">
-      <p class="atp-famille"></p>
-      <h2 class="atp-nom"></h2>
-      <p class="atp-dims"></p>
-      <div class="atp-variantes" role="radiogroup" aria-label="Maillage"></div>
-      <ul class="atp-points"></ul>
-    </div>
+    <h3>La gamme AT-PLAST</h3>
+    <div class="atp-rubriques"></div>
     <div class="atp-actions">
-      <button class="atp-bouton" data-action="demo">${ICONES.demo}<span>Démonstration</span></button>
+      <button class="atp-bouton" data-action="rotation" aria-pressed="true">${ICONES.pause}<span>Arrêter la rotation</span></button>
       <button class="atp-bouton atp-principal" data-action="cycle">${ICONES.cycle}<span>Cycle de lavage</span></button>
     </div>`;
-  const cat = panneau.querySelector('.atp-catalogue');
-  const familles = [...new Set(produits.map((p) => p.famille))];
+  const zone = panneau.querySelector('.atp-rubriques');
+  const cartes = new Map();
   for (const f of familles) {
-    const g = document.createElement('div'); g.className = 'atp-groupe';
-    const t = document.createElement('p'); t.className = 'atp-titre-famille'; t.textContent = f; g.append(t);
-    const l = document.createElement('div'); l.className = 'atp-liste';
-    for (const p of produits.filter((x) => x.famille === f)) {
-      const b = document.createElement('button');
-      b.className = 'atp-produit'; b.dataset.id = p.id; b.setAttribute('role', 'option'); b.textContent = p.court ?? p.nom;
-      b.addEventListener('click', () => { choisir(p.id); emettreEtat(); });
-      l.append(b);
+    const g = document.createElement('div'); g.className = 'atp-famille-bloc'; g.dataset.famille = f;
+    g.innerHTML = `<p class="atp-titre-famille"></p>`;
+    g.querySelector('p').textContent = f;
+    for (const r of rubriques.filter((x) => x.famille === f)) {
+      const c = document.createElement('article'); c.className = 'atp-rubrique'; c.dataset.id = r.id;
+      c.innerHTML = `
+        <div class="atp-entete">
+          <button class="atp-choisir" aria-expanded="false"><strong></strong><span></span></button>
+          <button class="atp-demo" title="Démonstration">${ICONES.demo}<span>Démo</span></button>
+        </div>
+        <div class="atp-corps" hidden>
+          <div class="atp-options"></div>
+          <ul class="atp-points"></ul>
+        </div>`;
+      c.querySelector('strong').textContent = r.nom;
+      c.querySelector('.atp-choisir span').textContent = r.sous ?? '';
+      c.querySelector('.atp-demo').setAttribute('aria-label', `Démonstration : ${r.nom}`);
+      c.querySelector('.atp-choisir').addEventListener('click', () => { if (rub?.id !== r.id) { choisir(r.id); emettreEtat(); } });
+      c.querySelector('.atp-demo').addEventListener('click', () => { if (rub?.id !== r.id) choisir(r.id, false); lancerDemo(); emettreEtat(); });
+      g.append(c);
+      cartes.set(r.id, c);
     }
-    g.append(l); cat.append(g);
+    zone.append(g);
   }
   document.querySelector('.scene').append(panneau);
   const etapesEl = document.createElement('nav');
   etapesEl.className = 'atp-etapes verre'; etapesEl.hidden = true; etapesEl.setAttribute('aria-label', 'Étapes du cycle');
   etapesEl.innerHTML = `<ol></ol><button class="atp-stop" aria-label="Arrêter le cycle">${ICONES.stop}</button>`;
   document.querySelector('.scene').append(etapesEl);
-  etapesEl.querySelector('.atp-stop').addEventListener('click', () => { retourProduit(); emettreEtat(); });
-  const btnDemo = panneau.querySelector('[data-action="demo"]');
+  etapesEl.querySelector('.atp-stop').addEventListener('click', () => { presenter(); emettreEtat(); });
+  const btnRotation = panneau.querySelector('[data-action="rotation"]');
   const btnCycle = panneau.querySelector('[data-action="cycle"]');
-  btnDemo.addEventListener('click', () => { lancerDemo(); emettreEtat(); });
-  btnCycle.addEventListener('click', () => { if (mode === 'cycle') retourProduit(); else lancerCycle(); emettreEtat(); });
+  btnRotation.addEventListener('click', () => { rotationVitrine = !rotationVitrine; majBoutons(); });
+  btnCycle.addEventListener('click', () => { if (mode === 'cycle') presenter(); else lancerCycle(); emettreEtat(); });
 
-  let courant = null, variante = null, mode = 'presentation', etapeCourante = null;
-  const produit = (id) => produits.find((p) => p.id === id);
-  const gab = () => (variante?.gabarit ?? courant.gabarit);
-
-  function majFiche() {
-    const p = courant;
-    panneau.querySelector('.atp-famille').textContent = p.famille;
-    panneau.querySelector('.atp-nom').textContent = p.nom;
-    panneau.querySelector('.atp-dims').textContent = [variante?.dims ?? p.dims, variante?.maille ?? p.maille].filter(Boolean).join('  ·  ');
-    const vs = panneau.querySelector('.atp-variantes');
-    vs.innerHTML = '';
-    vs.hidden = !(p.variantes?.length > 1);
-    for (const v of p.variantes ?? []) {
-      const b = document.createElement('button');
-      b.className = 'atp-variante'; b.textContent = v.libelle; b.setAttribute('role', 'radio');
-      b.setAttribute('aria-checked', String(v === variante));
-      b.addEventListener('click', () => { variante = v; majFiche(); presenter(); emettreEtat(); });
-      vs.append(b);
-    }
-    const ul = panneau.querySelector('.atp-points'); ul.innerHTML = '';
-    for (const t of p.atouts ?? []) { const li = document.createElement('li'); li.textContent = t; ul.append(li); }
-    for (const b of cat.querySelectorAll('.atp-produit')) b.setAttribute('aria-selected', String(b.dataset.id === p.id));
-    btnDemo.hidden = !p.demo;
+  function majBoutons() {
+    btnRotation.setAttribute('aria-pressed', String(rotationVitrine));
+    btnRotation.querySelector('span').textContent = rotationVitrine ? 'Arrêter la rotation' : 'Faire tourner';
+    btnRotation.querySelector('svg').outerHTML = rotationVitrine ? ICONES.pause : ICONES.tourner;
+    btnRotation.disabled = mode === 'cycle';
     btnCycle.querySelector('span').textContent = mode === 'cycle' ? 'Arrêter le cycle' : 'Cycle de lavage';
     btnCycle.setAttribute('aria-pressed', String(mode === 'cycle'));
   }
 
-  // -------------------------------------------------------------------------
-  // Présentation sur le podium
-  // -------------------------------------------------------------------------
-  const podium = new THREE.Group(); podium.position.copy(SPOT).add(new THREE.Vector3(0, ZP, 0)); monde.add(podium);
-  const vitrine = new THREE.Group(); podium.add(vitrine);
-  let rotationVitrine = true;
-  function viderVitrine() { while (vitrine.children.length) vitrine.remove(vitrine.children[0]); vitrine.rotation.set(0, 0.35, 0); }
+  function majPanneau() {
+    panneau.dataset.famille = rub.famille;
+    for (const b of zone.querySelectorAll('.atp-famille-bloc')) b.classList.toggle('active', b.dataset.famille === rub.famille);
+    for (const [id, c] of cartes) {
+      const actif = id === rub.id;
+      c.classList.toggle('active', actif);
+      c.querySelector('.atp-choisir').setAttribute('aria-expanded', String(actif));
+      c.querySelector('.atp-corps').hidden = !actif;
+    }
+    const c = cartes.get(rub.id);
+    // dimensions de la variante choisie dans l'entête
+    c.querySelector('.atp-choisir span').textContent = valeur('maille')?.dims ?? valeur('hauteur')?.dims ?? rub.sous ?? '';
+    const zoneOpt = c.querySelector('.atp-options'); zoneOpt.innerHTML = '';
+    let groupe = null;
+    for (const o of rub.options ?? []) {
+      if (o.groupe && o.groupe !== groupe) {
+        groupe = o.groupe;
+        const t = document.createElement('p'); t.className = 'atp-groupe-options'; t.textContent = o.groupe; zoneOpt.append(t);
+      }
+      const ligne = document.createElement('div'); ligne.className = 'atp-option';
+      const actif = optionActive(o);
+      ligne.classList.toggle('inactive', !actif);
+      const lib = document.createElement('span'); lib.className = 'atp-libelle'; lib.textContent = o.libelle; ligne.append(lib);
+      if (o.type === 'interrupteur') {
+        const b = document.createElement('button');
+        b.className = 'atp-interrupteur'; b.setAttribute('role', 'switch');
+        b.setAttribute('aria-checked', String(!!conf()[o.id] && actif)); b.disabled = !actif;
+        b.setAttribute('aria-label', o.libelle);
+        b.addEventListener('click', () => { conf()[o.id] = !conf()[o.id]; reconfigurer(); });
+        ligne.append(b);
+      } else {
+        const vs = document.createElement('div'); vs.className = 'atp-valeurs'; vs.setAttribute('role', 'radiogroup');
+        for (const v of o.valeurs) {
+          const b = document.createElement('button');
+          b.className = 'atp-valeur'; b.textContent = v.libelle; b.setAttribute('role', 'radio');
+          b.setAttribute('aria-checked', String(conf()[o.id] === v.id)); b.disabled = !actif;
+          b.addEventListener('click', () => { conf()[o.id] = v.id; reconfigurer(); });
+          vs.append(b);
+        }
+        ligne.append(vs);
+      }
+      zoneOpt.append(ligne);
+    }
+    const ul = c.querySelector('.atp-points'); ul.innerHTML = '';
+    const atouts = [...(rub.atouts ?? [])];
+    for (const o of rub.options ?? []) {
+      if (!optionActive(o)) continue;
+      if (o.type === 'interrupteur' && conf()[o.id] && o.atout) atouts.push(o.atout);
+      const v = o.valeurs?.find((x) => x.id === conf()[o.id]); if (v?.atout) atouts.push(v.atout);
+    }
+    for (const t of atouts) { const li = document.createElement('li'); li.textContent = t; ul.append(li); }
+    majBoutons();
+    requestAnimationFrame(() => c.closest('.atp-famille-bloc').scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+  }
 
-  function construireVitrine() {
-    viderVitrine();
-    const p = courant, g = gab();
-    const racine = new THREE.Group(); vitrine.add(racine);
-    const ctx = { racine, items: {} };
-    const scenes = {
-      seul: () => { ctx.items.p = cloner(g, racine); },
-      tracafix: () => { ctx.items.b = cloner('panier410_8x8', racine); ctx.items.p = cloner('tracafix', ctx.items.b); poser(ctx.items.p, 0.0, -0.1265, 0.06, Math.PI); },
-      dansPanier: () => { ctx.items.b = cloner('panier410_8x8', racine); ctx.items.p = cloner(g, ctx.items.b); poser(ctx.items.p, 0, 0, 0.012); garnir(ctx.items.p, g); },
-      modul: () => { ctx.items.p = cloner('modul', racine); garnirModul(ctx.items.p, 0.4); },
-      horloger: () => { ctx.items.p = cloner('horloger', racine); garnirHorloger(ctx.items.p); },
-    };
-    (scenes[p.vitrine ?? 'seul'] ?? scenes.seul)();
-    for (const r of p.reperes ?? []) {
-      const cible = ctx.items[r.sur ?? 'p'] ?? racine;
-      repere(cible, r.a, r.t, r.s, r.dx, r.dy);
-    }
-    return ctx;
-  }
-  function garnir(plateau, g) {   // pièces client posées dans un plateau
-    if (g === 'atp13') for (let i = 0; i < 13; i++) poser(cloner('pieces_arbre', plateau), -0.18 + (i + 0.5) * 0.36 / 13, 0, 0.026, Math.PI / 2);
-    const cases = { atp128: [16, 8], atp64: [8, 8], atp40: [5, 8] }[g];
-    if (cases) for (let i = 0; i < cases[0]; i++) for (let j = 0; j < cases[1]; j++) {
-      if ((i + j) % 2) continue;
-      poser(cloner('pieces_douille', plateau), -0.1825 + (i + 0.5) * 0.365 / cases[0], -0.1 + (j + 0.5) * 0.2 / cases[1], 0.009);
-    }
-  }
+  // -------------------------------------------------------------------------
+  // Assemblages : la même fonction construit le podium et la charge du cycle
+  // -------------------------------------------------------------------------
   function trousModul() {
     const pos = (Lg) => { const m = 0.0035, p = 0.013, h = 0.010, u = Lg - 2 * m, n = Math.floor((u + (p - h)) / p), span = n * p - (p - h), s = m + (u - span) / 2;
       return [...Array(n)].map((_, i) => -Lg / 2 + s + i * p + h / 2); };
     return { xs: pos(0.359), ys: pos(0.187) };
   }
-  function garnirModul(t, densite = 0.4, animer = false) {
+  function garnirModul(t) {
     const { xs, ys } = trousModul();
-    const out = [];
+    const g = new THREE.Group(); g.name = 'inserts'; t.add(g);
     xs.forEach((x, i) => ys.forEach((y, j) => {
       if (i % 3 !== 1 || j % 3 !== 1) return;
       const kind = x > 0.02 ? ['clip_pion_creme', 'clip_pion_bleu', 'clip_fourche_vert', 'clip_pion_rose'][(i + j) % 4] : 'clip_pion_creme';
-      const c = cloner(kind, t); poser(c, x, y, 0.026, Math.PI / 4);
-      out.push(c);
-      if (kind === 'clip_pion_creme' && (i + j) % 2 === 0 && Math.random() < densite + 0.5) { const ca = cloner('pieces_carter', t); poser(ca, x, y, 0.048); ca.userData.carter = true; out.push(ca); }
+      poser(cloner(kind, g), x, y, 0.026, Math.PI / 4);
+      if (kind === 'clip_pion_creme' && (i + j) % 2 === 0) poser(cloner('pieces_carter', g), x, y, 0.048);
     }));
-    return out;
+    return g;
   }
   function garnirHorloger(t) {
+    const g = new THREE.Group(); g.name = 'boitiers'; t.add(g);
     for (let r = 0; r < 6; r++) for (let q = 0; q < 25; q++) {
       if ((q + r) % 2) continue;
-      const w = cloner('pieces_boitier', t);
+      const w = cloner('pieces_boitier', g);
       poser(w, -0.1375 + 0.012 + (q + 0.5) * 0.251 / 25, -0.11 + 0.012 + (r + 0.5) * 0.196 / 6, 0.03, Math.PI / 2);
       w.scale.setScalar(0.62);
     }
+    return g;
+  }
+  function pieces410(plateau, parent) {   // pièces client adaptées au posage choisi
+    const g = new THREE.Group(); g.name = 'pieces'; parent.add(g);
+    if (plateau === 'atp13') for (let i = 0; i < 13; i++) poser(cloner('pieces_arbre', g), -0.18 + (i + 0.5) * 0.36 / 13, 0, 0.026, Math.PI / 2);
+    const cases = { atp128: [16, 8], atp64: [8, 8], atp40: [5, 8] }[plateau];
+    if (cases) for (let i = 0; i < cases[0]; i++) for (let j = 0; j < cases[1]; j++) if (!((i + j) % 2))
+      poser(cloner('pieces_douille', g), -0.1825 + (i + 0.5) * 0.365 / cases[0], -0.1 + (j + 0.5) * 0.2 / cases[1], 0.009);
+    if (plateau === 'atp10x10' || plateau === 'atp4x4') for (let i = 0; i < 6; i++) for (let j = 0; j < 3; j++) poser(cloner('pieces_carter', g), -0.14 + i * 0.056, -0.06 + j * 0.06, 0.008);
+    return g;
   }
 
+  // Chaque élément : { obj, titre, sous, a (repère, repère local Blender), dx, dy }, dans l'ordre de montage
+  function assembler(r, cf, parent) {
+    const racine = new THREE.Group(); parent.add(racine);
+    const el = [];
+    const res = { racine, el, etiquette: null, ref: null, rotation: 'oscillation', panier: null };
+    const ajout = (obj, titre, sous, a, dx = 170, dy = -70) => { el.push({ obj, titre, sous, a, dx, dy }); return obj; };
+    if (r.id === 'p410' || r.id === 'p300') {
+      const m = r.options.find((o) => o.id === 'maille').valeurs.find((v) => v.id === cf.maille);
+      const b = cloner(m.gabarit, racine); res.panier = b; res.ref = m.ref;
+      const H = r.id === 'p410' ? m.hauteur ?? 0.14 : 0.155, W2 = r.id === 'p410' ? 0.1265 : 0.0965;
+      let zSuivant = 0.037;
+      if (r.id === 'p410') {
+        if (cf.separation === 'croisillons') {
+          const cr = poser(cloner('croisillons', b), 0, 0, 0.012);
+          ajout(cr, 'Croisillons H50', 'Compartiments au pas de 20,5 mm', [0.15, -0.08, 0.05]);
+          const g = new THREE.Group(); g.name = 'pieces'; b.add(g);
+          for (let i = -8; i < 8; i++) for (let j = -3; j < 3; j++) if (!((i + j) % 2)) poser(cloner('pieces_douille', g), (i + 0.5) * 0.0205, (j + 0.5) * 0.0256, 0.014);
+          ajout(g, 'Une pièce par compartiment', 'Aucun contact entre pièces', [0.05, 0.0, 0.03]);
+          zSuivant = 0.064;
+        } else if (cf.plateau !== 'aucun') {
+          const v = r.options.find((o) => o.id === 'plateau').valeurs.find((x) => x.id === cf.plateau);
+          const p = poser(cloner(cf.plateau, b), 0, 0, 0.012);
+          ajout(p, v.titre ?? v.libelle, v.sous ?? '', [0.14, -0.07, 0.02]);
+          ajout(pieces410(cf.plateau, p), 'Pièces posées', 'Protection des états de surface', [0.0, 0.0, 0.03], -180, 60);
+          zSuivant = 0.057;
+        } else {
+          const g = new THREE.Group(); g.name = 'pieces'; b.add(g);
+          for (let i = 0; i < 4; i++) poser(cloner('pieces_arbre', g), 0, -0.075 + i * 0.05, 0.021);
+          ajout(g, 'Pièces en vrac', 'Sur le fond surélevé', [0.0, 0.0, 0.03], -180, 60);
+        }
+        if (cf.separation === 'grille' || cf.separation === 'croisillons') {
+          const gr = poser(cloner('grille10x10', b), 0, 0, zSuivant);
+          ajout(gr, 'Grille intercalaire 10 × 10', 'Sépare les rangs de pièces', [-0.15, -0.09, 0.0], -180, 60);
+        }
+        if (cf.couvercle) {
+          const cv = poser(cloner('couvercle410', b), 0, 0, H - 0.028);
+          ajout(cv, 'Couvercle 410', 'Charge maintenue en rotation', [0.18, 0.0, 0.03]);
+          res.rotation = 'complete';
+        }
+      } else {
+        const g = new THREE.Group(); g.name = 'pieces'; b.add(g);
+        for (let i = 0; i < 5; i++) poser(cloner('pieces_douille', g), -0.1 + i * 0.05, 0, 0.012);
+        ajout(g, 'Petites pièces', 'Maille fine adaptée', [0.0, 0.0, 0.03], -180, 60);
+      }
+      if (cf.tracafix) {
+        const f = poser(cloner('tracafix', b), 0, -W2, H - 0.08, Math.PI);
+        ajout(f, 'TraçaFIX', 'Document code-barres lu en entrée de ligne', [0, -0.01, 0.06], -190, 40);
+        res.etiquette = 'TraçaFIX';
+      }
+    } else if (r.id === 'euro') {
+      const h = r.options.find((o) => o.id === 'hauteur').valeurs.find((v) => v.id === cf.hauteur);
+      const b = cloner(h.gabarit, racine); res.panier = b; res.ref = h.ref; res.etiquette = 'logement d’étiquette 210 mm';
+      const H = h.h;
+      let zP = 0.03;
+      if (cf.ajusteur) {
+        ajout(poser(cloner('euro_ajusteur', b), 0, 0, 0.02), 'Ajusteur au pas de 12 mm', 'Bloqué par lames ressorts', [0.27, 0.1, 0.03]);
+        zP = 0.075;
+      }
+      if (cf.grille) {
+        ajout(poser(cloner('euro_grille', b), 0, 0, cf.ajusteur ? 0.064 : 0.018), 'Grille 4 mm', cf.ajusteur ? 'Réduit la maille de l’ajusteur' : 'Grille intercalaire', [0.2, -0.1, 0.004], 170, 60);
+        if (!cf.ajusteur) zP = 0.034;
+      }
+      const g = new THREE.Group(); g.name = 'pieces'; b.add(g);
+      for (let i = 0; i < 6; i++) poser(cloner('pieces_arbre', g), -0.05, -0.13 + i * 0.05, zP);
+      ajout(g, 'Pièces client', 'Arbres usinés', [0.0, 0.0, zP], -180, 60);
+      let Ht = H;
+      if (cf.rehausse) { ajout(poser(cloner('euro_rehausse', b), 0, 0, H), 'Rehausse 86 mm · vis inox', `Hauteur utile portée à ${Math.round((H + 0.086) * 1000)} mm`, [0.29, 0.1, 0.05]); Ht += 0.086; }
+      if (cf.couvercle) { ajout(poser(cloner('euro_couvercle', b), 0, 0, Ht - 0.012), 'Couvercle verrouillable', 'Par les anses ou par vis inox', [0.2, -0.1, 0.02], -190, -60); res.rotation = 'complete'; }
+    } else if (r.id === 'modul') {
+      for (let k = 0; k < cf.plateaux; k++) {
+        const t = poser(cloner('modul', racine), 0, 0, 0.072 * k);
+        t.userData.plateau = k;
+        if (k === 0 && matEtiquette) { const e = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.022), matEtiquette); e.position.copy(B(0, -0.0995, 0.016)); t.add(e); }
+        ajout(t, k === 0 ? 'Plateau MODUL' : `Plateau ${k + 1} empilé`, k === 0 ? 'Grille de posage 365 × 193' : 'Autoporteur, sans panier', [0.17, -0.09, 0.02]);
+        const ins = garnirModul(t);
+        if (k === 0) ajout(ins, 'Inserts verrouillés en 1/8 de tour', 'Démontables, sans outillage', [0.1, 0.05, 0.03]);
+        else ins.userData.suit = t;
+      }
+      res.ref = 'MODUL-365x193'; res.etiquette = 'repère du plateau'; res.rotation = 'complete';
+    } else if (r.id === 'horloger') {
+      for (let k = 0; k < cf.plateaux; k++) {
+        const t = poser(cloner('horloger', racine), 0, 0, 0.038 * k);
+        ajout(t, k === 0 ? 'Plateau horloger' : `Plateau ${k + 1} empilé`, '150 emplacements 7 × 32 mm', [0.12, -0.1, 0.02]);
+        const g = garnirHorloger(t); g.userData.suit = t;
+      }
+      res.ref = 'HORL-114983';
+    }
+    return res;
+  }
+
+  // -------------------------------------------------------------------------
+  // Podium
+  // -------------------------------------------------------------------------
+  const podium = new THREE.Group(); podium.position.copy(SPOT).add(new THREE.Vector3(0, ZP, 0)); monde.add(podium);
+  const vitrine = new THREE.Group(); podium.add(vitrine);
+  let rotationVitrine = true, vitrineCtx = null;
+  function viderVitrine() { while (vitrine.children.length) vitrine.remove(vitrine.children[0]); }
+  function reperesRubrique() {
+    for (const r of rub.reperes ?? []) if (vitrineCtx.panier) repere(vitrineCtx.panier, r.a, r.t, r.s, r.dx, r.dy);
+    if (!vitrineCtx.panier) for (const e of vitrineCtx.el.slice(0, 2)) repere(e.obj, e.a, e.titre, e.sous, e.dx, e.dy);
+  }
+  function construireVitrine() {
+    viderVitrine();
+    vitrineCtx = assembler(rub, conf(), vitrine);
+    reperesRubrique();
+  }
   function cadrer(objet, k = 1.35, dir = new THREE.Vector3(0.5, 0.5, 0.95)) {
     scene.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(objet);
@@ -405,197 +556,127 @@ export async function demarrer(api) {
     const demi = THREE.MathUtils.degToRad(camera.fov / 2);
     const horiz = Math.atan(Math.tan(demi) * Math.max(camera.aspect, 0.5));
     const dist = Math.max(0.35, s.radius / Math.sin(Math.min(demi, horiz)) * k);
-    const largeur = canvas.clientWidth > 760 ? 1 : 0;
     const cible = s.center.clone();
-    if (largeur) cible.x -= s.radius * 0.25;   // le panneau occupe la gauche : produit décalé à droite
+    if (canvas.clientWidth > 760) cible.x -= s.radius * 0.3;   // panneau à gauche : produit décalé à droite
     return { position: cible.clone().addScaledVector(dir.normalize(), dist).toArray(), cible: cible.toArray(), brute: true };
   }
-
-  let vitrineCtx = null;
   function presenter(voler = true) {
     jeton++;   // les séquences en cours s'arrêtent (leurs tweens sont soldés à l'image suivante)
     effacerReperes();
     nettoyerCycle();
     mode = 'presentation'; etapesEl.hidden = true; document.body.classList.remove('atp-en-cycle');
-    vitrineCtx = construireVitrine();
-    rotationVitrine = true;
-    majFiche();
-    if (voler) allerVue(cadrer(vitrine, courant.recul ?? 1.35), false, false, 'vue', 1.3, true);
+    construireVitrine();
+    majPanneau();
+    if (voler) allerVue(cadrer(vitrine, rub.recul ?? 1.35), false, false, 'vue', 1.3, true);
   }
-  function choisir(id, varId) {
-    const p = produit(id);
-    if (!p) return;
-    courant = p;
-    variante = p.variantes?.find((v) => v.id === varId) ?? p.variantes?.[0] ?? null;
-    presenter();
+  function reconfigurer() { presenter(false); emettreEtat(); }
+  function choisir(id, voler = true) {
+    const r = rubriques.find((x) => x.id === id);
+    if (!r) return;
+    rub = r;
+    presenter(voler);
   }
-  function retourProduit() { presenter(); }
 
   // -------------------------------------------------------------------------
-  // Démonstrations produit (sur le podium)
+  // Démonstration de la rubrique : montage pas à pas de la configuration choisie, puis geste propre à la gamme
   // -------------------------------------------------------------------------
+  const descendre = (o, de, vers, d = 0.6) => tween(d, (k) => { o.position.y = de + (vers - de) * k; });
   async function lancerDemo() {
-    if (!courant?.demo) return;
+    if (!rub) return;
     if (mode !== 'presentation') presenter(false);
     const id = ++jeton;
-    rotationVitrine = false;
     effacerReperes();
-    const depart = vitrine.rotation.y;
-    tween(0.8, (k) => { vitrine.rotation.y = depart + (0.35 - depart) * k; });
-    try { await DEMOS[courant.demo]?.(id); } catch (e) { if (e.message !== 'interrompu') console.error(e); }
-    if (id === jeton) rotationVitrine = true;
+    const tournait = rotationVitrine;
+    rotationVitrine = false; majBoutons();
+    const r0 = vitrine.rotation.y % (Math.PI * 2);
+    tween(0.8, (k) => { vitrine.rotation.y = r0 + (0.35 - r0) * k; });
+    try {
+      allerVue(cadrer(vitrine, (rub.recul ?? 1.35) * 1.25), false, false, 'vue', 1.0, true);
+      const els = vitrineCtx.el;
+      const suiveurs = [];
+      vitrineCtx.racine.traverse((o) => { if (o.userData.suit) suiveurs.push(o); });
+      for (const e of els) e.obj.visible = false;
+      for (const s of suiveurs) s.visible = false;
+      if (rub.id === 'modul') await demoInsert(id);
+      await pause(0.5); verifier(id);
+      for (const e of els) {
+        const y1 = e.obj.position.y;
+        e.obj.visible = true;
+        for (const s of suiveurs) if (s.userData.suit === e.obj) s.visible = true;
+        await descendre(e.obj, y1 + 0.35, y1, 0.7); verifier(id);
+        effacerReperes();
+        repere(e.obj, e.a, e.titre, e.sous, e.dx, e.dy);
+        await pause(1.1); verifier(id);
+      }
+      effacerReperes();
+      if (rub.id === 'p410' || rub.id === 'p300') await demoGerbage(id);
+      reperesRubrique();
+    } catch (e) { if (e.message !== 'interrompu') console.error(e); }
+    if (id === jeton) { rotationVitrine = tournait; majBoutons(); }
   }
-  const descendre = (o, de, vers, d = 0.6) => tween(d, (k) => { o.position.y = de + (vers - de) * k; });
-  const DEMOS = {
-    async anses(id) {   // anses relevées, gerbage de 3 paniers, puis anses rabattues
-      const g = gab(), b = vitrineCtx.items.p;
-      const anses = (o) => ['+1', '-1'].map((s) => o.getObjectByName(`VX_P_${g}_anse${s}`) ?? o.children.find((c) => c.name?.endsWith('pivot' + s))?.children[0]).filter(Boolean);
-      const lever = (o, haut, d = 0.7) => Promise.all(anses(o).map((a) => {
-        const q0 = a.quaternion.clone(); if (!a.userData.repli) a.userData.repli = q0.clone();
-        const q1 = haut ? new THREE.Quaternion() : a.userData.repli;
-        return tween(d, (k) => a.quaternion.slerpQuaternions(q0, q1, k));
-      }));
-      allerVue(cadrer(vitrine, 1.9), false, false, 'vue', 1.0, true);
-      await lever(b, true); verifier(id);
-      const pas = g.startsWith('panier300') ? 0.135 : 0.125;
-      const pile = [];
-      for (let k = 1; k <= 2; k++) {
-        const c = cloner(g, vitrineCtx.racine); c.position.y = 0.9; pile.push(c);
-        anses(c).forEach((a) => { a.userData.repli = a.quaternion.clone(); a.quaternion.identity(); });
-        await descendre(c, 0.9, B(0, 0, pas * k).y, 0.7); verifier(id);
-        if (k === 1) repere(c, [0.2, 0, 0.0], 'Gerbables sur anses', `Pas de gerbage : ${Math.round(pas * 1000)} mm`, 170, -60);
-      }
-      await pause(1.6); verifier(id);
-      for (const c of pile.reverse()) { await descendre(c, c.position.y, 0.9, 0.5); c.removeFromParent(); }
-      effacerReperes();
-      await lever(b, false); verifier(id);
-      for (const r of courant.reperes ?? []) repere(vitrineCtx.items[r.sur ?? 'p'] ?? vitrineCtx.racine, r.a, r.t, r.s, r.dx, r.dy);
-    },
-    async couvercle(id) {
-      const cv = vitrineCtx.items.p;
-      const b = cloner('panier410_8x8', vitrineCtx.racine);
-      cv.removeFromParent(); vitrineCtx.racine.add(cv); cv.position.y = 0.7;
-      effacerReperes();
-      allerVue(cadrer(vitrine, 2.1), false, false, 'vue', 1.0, true);
-      await descendre(cv, 0.7, 0.112, 0.8); verifier(id);
-      repere(cv, [0.18, 0, 0.03], 'Pénétration 28 mm dans le panier', 'Utilisable anses relevées ou rabattues', 160, -70);
-      const pile = [];
-      for (let k = 1; k <= 2; k++) {
-        const b2 = cloner('panier410_8x8', vitrineCtx.racine); b2.position.y = 0.9;
-        await descendre(b2, 0.9, 0.143 * k, 0.6); verifier(id);
-        const c2 = cloner('couvercle410', vitrineCtx.racine); c2.position.y = 0.9;
-        await descendre(c2, 0.9, 0.143 * k + 0.112, 0.5); verifier(id);
-        pile.push(b2, c2);
-      }
-      repere(pile[2], [-0.2, 0, 0.07], 'Gerbable sur 3 niveaux', 'Sans utiliser les anses', -180, -40);
-      await pause(2.2); verifier(id);
-    },
-    async plateau(id) {   // le plateau (ou la grille) descend dans un panier 410 et se garnit
-      const p = vitrineCtx.items.p, b = vitrineCtx.items.b;
-      effacerReperes();
-      for (const c of [...p.children]) if (c.userData.pid?.startsWith('pieces')) c.removeFromParent();
-      p.position.y = 0.6;
-      await descendre(p, 0.6, B(0, 0, 0.012).y, 0.8); verifier(id);
-      garnir(p, gab());
-      for (const c of p.children) if (c.userData.pid?.startsWith('pieces')) { const y = c.position.y; c.position.y = y + 0.25; descendre(c, y + 0.25, y, 0.4 + Math.random() * 0.4); }
-      await pause(1.0); verifier(id);
-      const cv = cloner('couvercle410', b); cv.position.y = 0.7;
-      await descendre(cv, 0.7, 0.112, 0.7); verifier(id);
-      repere(cv, [0.15, 0.05, 0.03], 'Charge fermée', 'Prête pour le lavage en rotation', 170, -70);
-      await pause(2.0); verifier(id);
-      await descendre(cv, 0.112, 0.7, 0.5); cv.removeFromParent();
-      effacerReperes();
-      for (const r of courant.reperes ?? []) repere(vitrineCtx.items[r.sur ?? 'p'] ?? vitrineCtx.racine, r.a, r.t, r.s, r.dx, r.dy);
-    },
-    async euro(id) {   // assemblage : panier, ajusteur, grille, rehausse vissée, couvercle
-      effacerReperes();
-      viderVitrine();
-      const r = new THREE.Group(); vitrine.add(r); vitrineCtx = { racine: r, items: {} };
-      const b = cloner('euro_panier', r); vitrineCtx.items.b = b;
-      allerVue(cadrer(vitrine, 1.25), false, false, 'vue', 1.0, true);
-      const etapes = [['euro_ajusteur', 0.02, 'Ajusteur au pas de 12 mm', 'Bloqué par lames ressorts'], ['euro_grille', 0.064, 'Grille 4 mm', 'Réduit la maille de l’ajusteur'],
-        ['euro_rehausse', 0.184, 'Rehausse 86 mm', 'Vis inox · hauteur modulable 98 à 872 mm'], ['euro_couvercle', 0.258, 'Couvercle verrouillable', 'Par les anses ou par vis inox']];
-      for (const [pid, z, t, s] of etapes) {
-        const o = cloner(pid, b); o.position.y = 0.9;
-        await descendre(o, 0.9, B(0, 0, z).y, 0.8); verifier(id);
-        if (pid === gab() || courant.demoTout) { effacerReperes(); repere(o, [0.22, -0.1, 0.02], t, s, 170, -60); }
-        await pause(0.6); verifier(id);
-      }
-      repere(b, [0.0, -0.2, 0.09], '4 logements d’étiquette 210 mm', 'Identification sur chaque face', -180, 60);
-      await pause(2.4); verifier(id);
-    },
-    async modul(id) {   // un insert : enfoncé puis tourné d'1/8 de tour ; puis garnissage
-      const t = vitrineCtx.items.p;
-      effacerReperes();
-      for (const c of [...t.children]) if (c.userData.pid) c.removeFromParent();
-      const { xs, ys } = trousModul();
-      const x = xs[Math.floor(xs.length / 2) - 2], y = ys[Math.floor(ys.length / 2)];
-      const demo = cloner('clip_berceau_rouge', t); poser(demo, x, y, 0.08);
-      const q = new THREE.Vector3(x, 0.026, -y);
-      allerVue({ position: t.localToWorld(q.clone().add(new THREE.Vector3(0.12, 0.13, 0.2))).toArray(), cible: t.localToWorld(q.clone()).toArray(), brute: true }, false, false, 'vue', 1.0, true);
-      await pause(0.6); verifier(id);
-      await descendre(demo, B(0, 0, 0.08).y, B(0, 0, 0.026).y, 0.7); verifier(id);
-      repere(demo, [0, 0, 0.03], 'Corps 6 pans dans l’alvéole', 'Puis 1/8 de tour pour verrouiller', 150, -80);
-      await tween(0.9, (k) => { demo.rotation.y = (Math.PI / 4) * k; }); verifier(id);
-      await pause(1.2); verifier(id);
-      effacerReperes();
-      allerVue(cadrer(vitrine, 1.4), false, false, 'vue', 1.2, true);
-      const elems = garnirModul(t, 0.4);
-      for (const e of elems) { const y0 = e.position.y; e.position.y += 0.12; e.visible = false; }
-      for (let i = 0; i < elems.length; i++) {
-        const e = elems[i]; e.visible = true; const y1 = e.position.y - 0.12; descendre(e, e.position.y, y1, 0.35);
-        if (i % 3 === 0) { await pause(0.05); verifier(id); }
-      }
-      await pause(0.6); verifier(id);
-      repere(t, [-0.12, -0.06, 0.03], 'Inserts démontables', 'Le cadre est conservé si la pièce évolue', -170, 70);
-      for (let k = 1; k <= 2; k++) {
-        const t2 = cloner('modul', vitrineCtx.racine); garnirModul(t2, 0.4); t2.position.y = 0.9;
-        await descendre(t2, 0.9, B(0, 0, 0.072 * k).y, 0.6); verifier(id);
-      }
-      repere(vitrineCtx.racine, [0.18, -0.09, 0.2], 'Empilables, autoporteurs', 'Hauteurs au pas de 10 mm', 170, -60);
-      await pause(2.4); verifier(id);
-    },
-    async horloger(id) {
-      effacerReperes();
-      const pile = [];
-      for (let k = 1; k <= 2; k++) {
-        const t = cloner('horloger', vitrineCtx.racine); garnirHorloger(t); t.position.y = 0.8;
-        await descendre(t, 0.8, B(0, 0, 0.038 * k).y, 0.6); verifier(id); pile.push(t);
-      }
-      repere(pile[1], [0.1, -0.08, 0.035], 'Plateaux empilables', '150 pièces de Ø 10 à 30 mm par plateau', 170, -60);
-      await pause(2.4); verifier(id);
-    },
-    async tracafix(id) {
-      const f = vitrineCtx.items.p, y1 = f.position.y;
-      effacerReperes();
-      allerVue({ position: vitrineCtx.items.b.localToWorld(B(0.12, -0.42, 0.2)).toArray(), cible: vitrineCtx.items.b.localToWorld(B(0, -0.12, 0.09)).toArray(), brute: true }, false, false, 'vue', 1.0, true);
-      f.position.y = y1 + 0.2;
-      await pause(0.8); verifier(id);
-      await descendre(f, y1 + 0.2, y1, 0.8); verifier(id);
-      repere(f, [0, -0.01, 0.06], 'Montage sans outil', 'Paniers plastique ou acier, neufs ou en service', 170, -70);
-      repere(f, [0, -0.01, 0.03], 'Tenue validée 30 000 cycles', 'Soit 15 ans d’utilisation', -180, 60);
-      await pause(2.6); verifier(id);
-    },
-  };
+  async function demoInsert(id) {   // un insert MODUL enfoncé puis tourné d'1/8 de tour, sur un plateau nu
+    const t = cloner('modul', vitrineCtx.racine);
+    const { xs, ys } = trousModul();
+    const x = xs[Math.floor(xs.length / 2) - 2], y = ys[Math.floor(ys.length / 2)];
+    const demo = poser(cloner('clip_berceau_rouge', t), x, y, 0.08);
+    const q = new THREE.Vector3(x, 0.026, -y);
+    allerVue({ position: t.localToWorld(q.clone().add(new THREE.Vector3(0.12, 0.13, 0.2))).toArray(), cible: t.localToWorld(q.clone()).toArray(), brute: true }, false, false, 'vue', 1.0, true);
+    await pause(1.0); verifier(id);
+    await descendre(demo, 0.08, 0.026, 0.7); verifier(id);
+    repere(demo, [0, 0, 0.03], 'Corps 6 pans dans l’alvéole', 'Puis 1/8 de tour pour verrouiller', 150, -80);
+    await tween(0.9, (k) => { demo.rotation.y = (Math.PI / 4) * k; }); verifier(id);
+    await pause(1.4); verifier(id);
+    effacerReperes();
+    t.removeFromParent();
+    allerVue(cadrer(vitrine, (rub.recul ?? 1.35) * 1.25), false, false, 'vue', 1.0, true);
+  }
+  async function demoGerbage(id) {   // paniers gerbés : sur le couvercle s'il y en a un, sinon sur les anses relevées
+    const b = vitrineCtx.panier, g = b.userData.pid, cf = conf();
+    const avecCouvercle = rub.id === 'p410' && cf.couvercle;
+    const H = rub.id === 'p410' ? 0.14 : 0.155;
+    const anses = (o) => ['+1', '-1'].map((s) => o.getObjectByName(`VX_P_${g}_anse${s}`)).filter(Boolean);
+    const lever = (o, haut, d = 0.7) => Promise.all(anses(o).map((a) => {
+      const q0 = a.quaternion.clone(); if (!a.userData.repli) a.userData.repli = q0.clone();
+      const q1 = haut ? new THREE.Quaternion() : a.userData.repli;
+      return tween(d, (k) => a.quaternion.slerpQuaternions(q0, q1, k));
+    }));
+    allerVue(cadrer(vitrine, 2.1), false, false, 'vue', 1.0, true);
+    const pas = avecCouvercle ? H + 0.003 : (rub.id === 'p300' ? 0.135 : 0.125);
+    if (!avecCouvercle) { await lever(b, true); verifier(id); }
+    const pile = [];
+    for (let k = 1; k <= 2; k++) {
+      const c = cloner(g, vitrineCtx.racine); pile.push(c);
+      if (!avecCouvercle) anses(c).forEach((a) => { a.userData.repli = a.quaternion.clone(); a.quaternion.identity(); });
+      await descendre(c, 0.9, pas * k, 0.7); verifier(id);
+      if (avecCouvercle) { const cv = cloner('couvercle410', c); poser(cv, 0, 0, H - 0.028); }
+      if (k === 1) repere(c, [0.2, 0, 0.0], avecCouvercle ? 'Gerbable sur le couvercle' : 'Gerbable sur les anses', avecCouvercle ? 'Jusqu’à 3 niveaux sans les anses' : `Pas de gerbage : ${Math.round(pas * 1000)} mm`, 170, -60);
+    }
+    await pause(1.8); verifier(id);
+    for (const c of pile.reverse()) { await descendre(c, c.position.y, 0.9, 0.45); c.removeFromParent(); }
+    effacerReperes();
+    if (!avecCouvercle) { await lever(b, false); verifier(id); }
+    allerVue(cadrer(vitrine, rub.recul ?? 1.35), false, false, 'vue', 1.0, true);
+  }
 
   // -------------------------------------------------------------------------
-  // Cycle de lavage sur la ligne
+  // Cycle de lavage de la configuration affichée
   // -------------------------------------------------------------------------
   let charge = null;
-  const ETAPES = [['scan', 'Lecture étiquette'], ['entree', 'Chargement'], ['lavage', 'Lavage + rotation'], ['egouttage', 'Soufflage · égouttage'], ['robot', 'Dépose robot']];
+  const ETAPES = [['scan', 'Lecture étiquette'], ['entree', 'Chargement'], ['lavage', 'Lavage'], ['egouttage', 'Soufflage · égouttage'], ['robot', 'Dépose robot']];
   function majEtapes(id) {
     etapeCourante = id;
     const ol = etapesEl.querySelector('ol'); ol.innerHTML = '';
-    const liste = ETAPES.filter(([k]) => k !== 'robot' || courant.charge === 'modul');
+    const liste = ETAPES.filter(([k]) => k !== 'robot' || rub.id === 'modul');
     let passe = true;
-    for (const [k, t] of liste) {
+    for (const [k, t0] of liste) {
+      const t = k === 'lavage' ? (charge?.userData.rotation === 'complete' ? 'Lavage + rotation' : 'Lavage + oscillation') : t0;
       const li = document.createElement('li'); li.textContent = t;
-      if (k === id) { li.className = 'en-cours'; passe = false; } else if (passe && id) li.className = 'fait';
-      if (id === 'fin') li.className = 'fait';
+      if (k === id) { li.className = 'en-cours'; passe = false; } else if ((passe && id) || id === 'fin') li.className = 'fait';
       ol.append(li);
     }
     emettreEtat();
   }
+  const robotDepose = [];
   function nettoyerCycle() {
     if (charge) { charge.removeFromParent(); charge = null; }
     for (const k of ['porteE', 'porteS', 'presseur']) if (L[k]) L[k].position.copy(base[k]);
@@ -607,45 +688,15 @@ export async function demarrer(api) {
     for (const o of robotDepose.splice(0)) o.removeFromParent();
     ecranAttente(); ihmAttente();
   }
-  const robotDepose = [];
-
   function construireCharge() {
-    const g = gab(), type = courant.charge;
     const c = new THREE.Group(); c.name = '__charge'; monde.add(c);
-    let haut = 0.143, ref = courant.ref ?? 'PAN-410-8x8-NOIR', etiquette = 'TraçaFIX';
-    if (variante && /^\d+x\d+$/.test(variante.id)) ref = ref.replace(/\d+x\d+/, variante.id);
-    const tracafixSur = (b, H) => { const f = cloner('tracafix', b); poser(f, 0.0, H === 0.155 ? -0.0965 : -0.1265, H - 0.08, Math.PI); };
-    if (type === 'euro') {
-      const b = cloner('euro_panier', c);
-      for (let i = 0; i < 6; i++) poser(cloner('pieces_arbre', b), -0.05, -0.13 + i * 0.05, 0.03 + (i % 2) * 0.02);
-      if (g === 'euro_rehausse') { cloner('euro_rehausse', b).position.y = B(0, 0, 0.184).y; poser(cloner('euro_couvercle', b), 0, 0, 0.258); haut = 0.283; }
-      else poser(cloner('euro_couvercle', b), 0, 0, 0.172), haut = 0.197;
-      if (g === 'euro_ajusteur' || g === 'euro_grille') { poser(cloner('euro_ajusteur', b), 0, 0, 0.02); if (g === 'euro_grille') poser(cloner('euro_grille', b), 0, 0, 0.064); }
-      etiquette = 'logement d’étiquette 210 mm';
-    } else if (type === 'modul') {
-      for (let k = 0; k < 3; k++) {
-        const t = cloner('modul', c); poser(t, 0, 0, 0.072 * k); garnirModul(t, 0.4);
-        t.userData.plateau = k;
-        if (k === 0 && matEtiquette) {
-          const e = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.022), matEtiquette); e.position.copy(B(0.0, -0.0995, 0.016)); t.add(e);
-        }
-      }
-      haut = 0.072 * 2 + 0.03 + 0.02; etiquette = 'repère du plateau';
-    } else if (type === 'p300') {
-      const b = cloner(g, c); tracafixSur(b, 0.155); haut = 0.155;
-      for (let i = 0; i < 5; i++) poser(cloner('pieces_douille', b), -0.1 + i * 0.05, 0, 0.012);
-    } else {   // panier 410 garni + couvercle + TraçaFIX
-      const pan = g.startsWith('panier410') ? g : 'panier410_8x8';
-      const b = cloner(pan, c); tracafixSur(b, 0.140);
-      if (type === 'horloger') { for (let k = 0; k < 3; k++) { const t = cloner('horloger', b); poser(t, 0, 0, 0.012 + 0.038 * k); if (k === 2) garnirHorloger(t); } }
-      else if (/^atp|^grille|^croisillons/.test(g)) { const t = cloner(g, b); poser(t, 0, 0, 0.012); garnir(t, g); }
-      else { const t = cloner('atp13', b); poser(t, 0, 0, 0.012); garnir(t, 'atp13'); }
-      poser(cloner('couvercle410', b), 0, 0, 0.112);
-    }
-    c.userData = { haut, ref, etiquette };
+    const a = assembler(rub, conf(), c);
+    c.userData = { ref: a.ref, etiquette: a.etiquette, rotation: a.rotation };
+    c.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(c);
+    c.userData.haut = box.max.y - box.min.y;
     return c;
   }
-
   const posCharge = (x) => B(x, 0, ZC);
   async function deplacer(x1, duree, id) {
     const x0 = charge.position.x;
@@ -659,10 +710,10 @@ export async function demarrer(api) {
   }
 
   async function lancerCycle() {
-    if (!courant) return;
+    if (!rub) return;
     presenter(false);
     const id = ++jeton;
-    mode = 'cycle'; majFiche();
+    mode = 'cycle'; majBoutons();
     document.body.classList.add('atp-en-cycle');
     etapesEl.hidden = false;
     effacerReperes();
@@ -677,10 +728,17 @@ export async function demarrer(api) {
       await deplacer(-3.2, 3.0, id);
       allerVue({ position: B(-2.55, -1.35, 1.35).toArray(), cible: B(-3.25, -0.15, 1.0).toArray(), brute: true }, false, false, 'vue', 1.0, true);
       await pause(0.8); verifier(id);
-      const r1 = repere(charge, [0, -0.2, 0.09], `Lecture : ${charge.userData.etiquette}`, 'Sans manipulation du panier', 230, 30);
-      for (let i = 0; i < 3; i++) { await tween(0.18, (k) => { if (matLaser) matLaser.opacity = 0.85 * Math.sin(k * Math.PI); }); verifier(id); }
-      dessinerEcran(ecranScan, `${charge.userData.ref} : OK`, ['Lot 24-0917 · tarage contrôlé', `Programme : ${C.programme ?? 'solvant A3 140 °C'}`, 'Rotation berceau : oui'], '#ffb80d');
-      await pause(1.6); verifier(id);
+      if (charge.userData.etiquette) {
+        repere(charge, [0, -0.2, 0.09], `Lecture : ${charge.userData.etiquette}`, 'Sans manipulation du panier', 230, 30);
+        for (let i = 0; i < 3; i++) { await tween(0.18, (k) => { if (matLaser) matLaser.opacity = 0.85 * Math.sin(k * Math.PI); }); verifier(id); }
+        dessinerEcran(ecranScan, `${charge.userData.ref} : OK`, ['Lot 24-0917 · tarage contrôlé', `Programme : ${C.programme ?? 'solvant A3 140 °C'}`,
+          charge.userData.rotation === 'complete' ? 'Rotation berceau : oui' : 'Charge ouverte : oscillation'], '#ffb80d');
+      } else {
+        for (let i = 0; i < 2; i++) { await tween(0.25, (k) => { if (matLaser) matLaser.opacity = 0.85 * Math.sin(k * Math.PI); }); verifier(id); }
+        dessinerEcran(ecranScan, 'AUCUNE ÉTIQUETTE', ['Saisie opérateur requise', `Référence : ${charge.userData.ref}`, 'Conseil : TraçaFIX sur le panier'], '#ff8a3d');
+        repere(charge, [0, -0.1, 0.09], 'Pas d’étiquette lisible', 'Ajoutez le TraçaFIX dans la configuration', 230, 30);
+      }
+      await pause(1.8); verifier(id);
       effacerReperes();
       // 2. chargement
       majEtapes('entree');
@@ -690,7 +748,7 @@ export async function demarrer(api) {
       await porte(L.porteE, true, id);
       await deplacer(0, 1.8, id);
       await porte(L.porteE, false, id);
-      // 3. lavage + rotation
+      // 3. lavage : rotation complète si la charge est fermée, oscillation sinon
       majEtapes('lavage');
       allerVue({ position: B(0.35, -1.15, 1.25).toArray(), cible: B(0, 0, 0.98).toArray(), brute: true }, false, false, 'vue', 1.2, true);
       await tween(0.8, (k) => opaciteFacade(1 - 0.88 * k)); verifier(id);
@@ -698,12 +756,17 @@ export async function demarrer(api) {
       await tween(0.6, (k) => { L.presseur.position.y = py0 + (py1 - py0) * k; }); verifier(id);
       L.pivot.attach(charge);
       jets.actif = true;
-      repere(charge, [0.2, -0.15, H * 0.6], 'Perchloréthylène 120 °C', 'Solvants A3 140 °C · hydrocarbures', 210, -150);
+      const complete = charge.userData.rotation === 'complete';
+      repere(charge, [0.2, -0.15, Math.min(H * 0.6, 0.12)], 'Perchloréthylène 120 °C', 'Solvants A3 140 °C · hydrocarbures', 210, -150);
       const tours = 2, dureeLavage = 7.0;
       await tween(dureeLavage, (k) => {
-        L.pivot.rotation.x = k * tours * Math.PI * 2;
-        dessinerEcran(ecranIhm, 'LAVAGE EN COURS', [C.programme ?? 'Solvant A3 · 140 °C', `Rotation : ${Math.min(tours, Math.floor(k * tours) + 1)} / ${tours} tours`], '#ffb80d', k);
-        if (k > 0.4 && reperes.length < 2) repere(charge, [-0.18, -0.15, H * 0.5], '5 faces ajourées', 'Le jet atteint chaque pièce', -220, 140);
+        L.pivot.rotation.x = complete ? k * tours * Math.PI * 2 : Math.sin(k * Math.PI * 6) * 0.5 * Math.sin(k * Math.PI);
+        dessinerEcran(ecranIhm, 'LAVAGE EN COURS', [C.programme ?? 'Solvant A3 · 140 °C',
+          complete ? `Rotation : ${Math.min(tours, Math.floor(k * tours) + 1)} / ${tours} tours` : 'Oscillation ± 30° (charge ouverte)'], '#ffb80d', k);
+        if (k > 0.4 && reperes.length < 2) {
+          if (complete) repere(charge, [-0.18, -0.15, H * 0.5], 'Charge fermée : rotation complète', 'Le jet atteint chaque pièce', -220, 140);
+          else repere(charge, [-0.18, -0.15, H * 0.5], 'Sans couvercle : oscillation', 'La rotation complète demande un couvercle', -220, 140);
+        }
       }, (t) => t); verifier(id);
       L.pivot.rotation.x = 0;
       jets.actif = false;
@@ -721,34 +784,35 @@ export async function demarrer(api) {
       await porte(L.porteS, false, id);
       await deplacer(3.4, 1.4, id);
       gouttes.actif = true;
-      repere(charge, [0.1, -0.15, 0.01], 'Fond surélevé', 'Égouttage rapide, pas de rétention', 180, 90);
+      repere(charge, [0.1, -0.15, 0.01], rub.id === 'p410' || rub.id === 'p300' || rub.id === 'euro' ? 'Fond surélevé' : 'Plateaux ajourés', 'Égouttage rapide, pas de rétention', 180, 90);
       await pause(3.0); verifier(id);
       gouttes.actif = false;
       effacerReperes();
       ihmAttente();
       // 5. dépose robotisée (plateaux MODUL autoporteurs)
-      if (courant.charge === 'modul') {
+      if (rub.id === 'modul') {
         majEtapes('robot');
         allerVue('robot', false, false, 'vue', 1.3, true);
         await deplacer(4.35, 1.3, id);
-        const plateaux = charge.children.filter((o) => o.userData.plateau !== undefined).sort((a, b) => b.userData.plateau - a.userData.plateau);
+        const plateaux = [];
+        charge.traverse((o) => { if (o.userData.plateau !== undefined) plateaux.push(o); });
+        plateaux.sort((a, b) => b.userData.plateau - a.userData.plateau);
         const haut = plateaux[0];
-        const zHaut = ZC + 0.072 * 2 + 0.03;
+        const zHaut = ZC + 0.072 * haut.userData.plateau + 0.03;
         const prise = [4.35, 0, zHaut], depot = [5.6, 2.0, 0.88];
-        const q = (T) => ik(T);
-        const allerA = async (T, serre, d) => { const a = courant_q.slice(), b = q(T); await tween(d, (k) => { courant_q = a.map((v, i) => v + (b[i] - v) * k); poserRobot(courant_q, serre); }); verifier(id); };
-        let courant_q = q(ROBOT_REPOS);
+        let q = ik(ROBOT_REPOS);
+        const allerA = async (T, serre, d) => { const a = q.slice(), b = ik(T); await tween(d, (k) => { q = a.map((v, i) => v + (b[i] - v) * k); poserRobot(q, serre); }); verifier(id); };
         await allerA([prise[0], prise[1], prise[2] + 0.25], false, 1.1);
         await allerA(prise, false, 0.7);
-        poserRobot(courant_q, true); await pause(0.25); verifier(id);
+        poserRobot(q, true); await pause(0.25); verifier(id);
         L.tcp.attach(haut);
         repere(haut, [0.12, -0.08, 0.03], 'Plateau positionné avec précision', 'Prise robot sans reprise manuelle', 200, -120);
         await allerA([prise[0], prise[1], prise[2] + 0.3], true, 0.8);
         await allerA([depot[0], depot[1], depot[2] + 0.3], true, 1.8);
         await allerA(depot, true, 0.8);
         monde.attach(haut); robotDepose.push(haut);
-        poserRobot(courant_q, false); await pause(0.3); verifier(id);
-        repere(charge, [-0.17, -0.09, 0.05], 'Autoporteur : plus besoin de panier', 'Même support de l’usinage au contrôle', -200, 90);
+        poserRobot(q, false); await pause(0.3); verifier(id);
+        if (plateaux.length > 1) repere(plateaux[1], [-0.17, -0.09, 0.02], 'Autoporteur : plus besoin de panier', 'Même support de l’usinage au contrôle', -200, 90);
         await allerA([depot[0], depot[1], depot[2] + 0.3], false, 0.7);
         await allerA(ROBOT_REPOS, false, 1.0);
       }
@@ -774,7 +838,7 @@ export async function demarrer(api) {
       if (t.t >= 1) { tweens.splice(i, 1); t.res(); }
     }
     if (rotationVitrine && mode === 'presentation') vitrine.rotation.y += dt * 0.18;
-    if (jets.actif) for (let n = 0; n < 260 * dt * 60 / 60 * 6; n++) {
+    if (jets.actif) for (let n = 0; n < 1560 * dt; n++) {
       const b = buses[(Math.random() * buses.length) | 0];
       if (!b) break;
       tmpV.copy(b.dir).multiplyScalar(2.6).add(new THREE.Vector3(alea() * 0.6, alea() * 0.6, alea() * 0.6));
@@ -786,38 +850,43 @@ export async function demarrer(api) {
       emettre_(gouttes, p, new THREE.Vector3(0, -0.2, 0), 0.6);
     }
     majParticules(gouttes, dt, B(0, 0, ZC - 0.15).y);
-    if (L.feuV && L.feuO) { L.feuO.visible = jets.actif || (mode === 'cycle' && etapeCourante === 'lavage'); }
+    if (L.feuO) L.feuO.visible = jets.actif || (mode === 'cycle' && etapeCourante === 'lavage');
     majReperes();
   });
 
   // -------------------------------------------------------------------------
   // Réinitialiser (bouton du moteur), API iframe
   // -------------------------------------------------------------------------
-  document.querySelector('#reinit')?.addEventListener('click', () => { setTimeout(() => presenter(), 0); });
+  document.querySelector('#reinit')?.addEventListener('click', () => { setTimeout(() => { rotationVitrine = true; presenter(); }, 0); });
   function emettreEtat() {
     if (window.parent === window) return;
-    window.parent.postMessage({ source: 'visionneuse', type: 'atplast', produit: courant?.id, variante: variante?.id ?? null, mode, etape: etapeCourante }, '*');
+    window.parent.postMessage({ source: 'visionneuse', type: 'atplast', rubrique: rub?.id, configuration: rub ? { ...conf() } : null, mode, etape: etapeCourante }, '*');
+  }
+  function appliquerConfig(c) {
+    for (const [k, v] of Object.entries(c ?? {})) if (k in conf()) conf()[k] = v;
   }
   window.addEventListener('message', (e) => {
     if (e.source !== window.parent || window.parent === window) return;
     const m = e.data;
     if (!m || typeof m !== 'object') return;
-    if (m.type === 'produit') choisir(m.id, m.variante);
-    else if (m.type === 'cycle') lancerCycle();
+    if (m.type === 'rubrique') { if (m.configuration && rubriques.some((r) => r.id === m.id)) { rub = rubriques.find((r) => r.id === m.id); appliquerConfig(m.configuration); } choisir(m.id); }
+    else if (m.type === 'configuration') { appliquerConfig(m.valeurs); presenter(false); }
     else if (m.type === 'demo') lancerDemo();
-    else if (m.type === 'arreter') retourProduit();
+    else if (m.type === 'cycle') lancerCycle();
+    else if (m.type === 'rotation') { rotationVitrine = !!m.valeur; majBoutons(); }
+    else if (m.type === 'arreter') presenter();
     else return;
     emettreEtat();
   });
 
-  // produit d'arrivée : ?produit=<id> dans l'adresse, sinon le premier du catalogue
+  // rubrique d'arrivée : ?rubrique=<id> (et ?<option>=<valeur>), sinon la première
   const q = new URLSearchParams(location.search);
-  courant = produit(q.get('produit')) ?? produits[0];
-  variante = courant.variantes?.find((v) => v.id === q.get('variante')) ?? courant.variantes?.[0] ?? null;
-  vitrineCtx = construireVitrine();
-  majFiche();
-  const v0 = cadrer(vitrine, courant.recul ?? 1.35);
+  rub = rubriques.find((r) => r.id === q.get('rubrique')) ?? rubriques[0];
+  for (const o of rub.options ?? []) if (q.has(o.id)) conf()[o.id] = o.type === 'interrupteur' ? q.get(o.id) === '1' : (o.valeurs.find((v) => String(v.id) === q.get(o.id))?.id ?? conf()[o.id]);
+  construireVitrine();
+  majPanneau();
+  const v0 = cadrer(vitrine, rub.recul ?? 1.35);
   config.vues.presentation = { libelle: 'Produit', position: v0.position, cible: v0.cible };
   config.vueInitiale = 'presentation';
-  window.atplast = { choisir, lancerCycle, lancerDemo, presenter, ik, poserRobot, get mode() { return mode; }, get etape() { return etapeCourante; }, get charge() { return charge; }, jets };
+  window.atplast = { choisir, lancerCycle, lancerDemo, presenter, confs, get rubrique() { return rub?.id; }, get mode() { return mode; }, get etape() { return etapeCourante; }, get charge() { return charge; }, get rotation() { return rotationVitrine; } };
 }

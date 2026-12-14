@@ -5,12 +5,14 @@ Moteur « visionneuse-3d » d'ANTEMIC (copie identique à celle des projets CIPA
 Dépôt indépendant : il ne partage ni fichiers ni jeton avec les autres visionneuses.
 
 Le visiteur peut :
-- parcourir la gamme par famille (paniers 410 et 300, accessoires 410, gamme EURO 600 × 400, plateaux MODUL, plateau horloger, TraçaFIX),
-  changer de maille, lire la fiche (dimensions, atouts relevés sur le site et les fiches 2024) et les repères annotés sur le modèle ;
-- lancer la démonstration du produit : anses relevées et gerbage, couvercle et gerbage sur 3 niveaux, plateaux garnis dans le panier,
-  assemblage EURO (ajusteur, grille, rehausse, couvercle), insert MODUL clipsé puis verrouillé en 1/8 de tour, plateaux horlogers empilés, pose du TraçaFIX ;
-- lancer le cycle de lavage du produit sur la ligne : lecture de l'étiquette code-barres (écran du poste), chargement, lavage avec rotation
-  du berceau et aspersion (vue en coupe), soufflage et égouttage, dépose robotisée pour les plateaux MODUL autoporteurs.
+- choisir une gamme par rubrique : panier 410 (et ses accessoires), panier 300, panier EURO 600 × 400 (et ses accessoires), plateaux MODUL,
+  plateau horloger. La gamme choisie est mise en surbrillance ; les accessoires du 410 ne sont proposés que dans la rubrique Panier 410 ;
+- composer sa configuration : maille, hauteur EURO, plateau ATP, grille ou croisillons, couvercle, ajusteur, rehausse, TraçaFIX, nombre de plateaux ;
+- lancer la démonstration de chaque rubrique (bouton Démo) : montage pas à pas de la configuration, gerbage, insert MODUL verrouillé en 1/8 de tour ;
+- arrêter ou relancer la rotation du podium ;
+- lancer le cycle de lavage de la configuration affichée, à l'identique : lecture de l'étiquette (TraçaFIX, logement EURO, repère MODUL ;
+  saisie opérateur s'il n'y en a pas), chargement, lavage avec rotation complète si la charge est fermée (couvercle, MODUL) ou oscillation sinon,
+  soufflage et égouttage, dépose robotisée des plateaux MODUL.
 
 | Dossier | Contenu |
 | --- | --- |
@@ -21,7 +23,7 @@ Le visiteur peut :
 ## Adresse
 
 `<site>/visionneuse/?projet=../projets/atplast/atplast.json` — options : `&embed=1` (sans marque, page hôte qui l'affiche),
-`&produit=<id>` et `&variante=<id>` (produit d'arrivée, ids dans `atplast.json`). Exemple complet : `exemple-iframe.html`.
+`&rubrique=<id>` puis une option par paramètre, par exemple `&rubrique=p410&maille=4x4&couvercle=1&plateau=atp13` (ids dans `atplast.json`). Exemple complet : `exemple-iframe.html`.
 
 ```html
 <iframe src="https://<site>/visionneuse/?projet=../projets/atplast/atplast.json&embed=1"
@@ -44,14 +46,15 @@ Le visiteur peut :
 
 ## Modifier
 
-- Textes, atouts, repères (`reperes` : point `a` en mètres dans le repère Blender du produit, décalage écran `dx`, `dy` en px), variantes : `atplast.json`, bloc `atplast.produits`.
+- Rubriques, options, atouts, repères (`reperes` : point `a` en mètres dans le repère Blender du panier, décalage écran `dx`, `dy` en px) : `atplast.json`, bloc `atplast.rubriques`.
+  Une option peut dépendre d'une autre (`siPas`). Les assemblages (position des accessoires) sont dans `atplast.js`, fonction `assembler`.
 - Modèle : relancer `scripts/construire_film.py` puis `scripts/atp_export_glb.py` dans Blender (dossier projet `atplast/`), copier `export/atplast.glb` ici.
 - Après modification de `atplast.js`, `theme.css` ou du GLB : augmenter `"version"` dans le JSON (cache navigateur).
 
 ## API iframe (postMessage)
 
-Reçus : `{type:'produit', id, variante}`, `{type:'demo'}`, `{type:'cycle'}`, `{type:'arreter'}`.
-Émis à chaque changement : `{source:'visionneuse', type:'atplast', produit, variante, mode, etape}`.
+Reçus : `{type:'rubrique', id, configuration?}`, `{type:'configuration', valeurs}`, `{type:'demo'}`, `{type:'cycle'}`, `{type:'rotation', valeur}`, `{type:'arreter'}`.
+Émis à chaque changement : `{source:'visionneuse', type:'atplast', rubrique, configuration, mode, etape}`.
 
 ## Tester en local
 
