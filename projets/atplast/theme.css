@@ -107,6 +107,9 @@
   flex: none; font-size: 13.5px; font-weight: 700; }
 .atp-stop svg { width: 14px; height: 14px; fill: var(--jaune); stroke: none; }
 .atp-stop:hover { background: #1b3358; }
+.atp-termine { display: none; padding: 0 12px; height: 36px; align-items: center; border-radius: 999px; background: #e6f4e7; color: #2e7d32; font-size: 13.5px; font-weight: 700; white-space: nowrap; }
+.atp-etapes.termine .atp-stop { display: none; }
+.atp-etapes.termine .atp-termine { display: flex; }
 
 /* ---- repères annotés ---- */
 .atp-calque { position: absolute; inset: 0; pointer-events: none; z-index: 3; }

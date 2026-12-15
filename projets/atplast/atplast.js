@@ -322,7 +322,7 @@ export async function demarrer(api) {
       c.querySelector('strong').textContent = r.nom;
       c.querySelector('.atp-choisir span').textContent = r.sous ?? '';
       c.querySelector('.atp-demo').setAttribute('aria-label', `Démonstration : ${r.nom}`);
-      c.querySelector('.atp-choisir').addEventListener('click', () => { if (rub?.id !== r.id) { choisir(r.id); emettreEtat(); } });
+      c.querySelector('.atp-choisir').addEventListener('click', () => { if (rub?.id !== r.id || mode !== 'presentation') { choisir(r.id); emettreEtat(); } });
       c.querySelector('.atp-demo').addEventListener('click', () => { if (rub?.id !== r.id) choisir(r.id, false); lancerDemo(); emettreEtat(); });
       g.append(c);
       cartes.set(r.id, c);
@@ -332,7 +332,7 @@ export async function demarrer(api) {
   document.querySelector('.scene').append(panneau);
   const etapesEl = document.createElement('nav');
   etapesEl.className = 'atp-etapes verre'; etapesEl.hidden = true; etapesEl.setAttribute('aria-label', 'Étapes du cycle');
-  etapesEl.innerHTML = `<ol></ol><button class="atp-stop" title="Arrêter le cycle et revenir au produit">${ICONES.stop}<span>Arrêter</span></button>`;
+  etapesEl.innerHTML = `<ol></ol><button class="atp-stop" title="Arrêter le cycle et revenir au produit">${ICONES.stop}<span>Arrêter</span></button><span class="atp-termine">Cycle terminé</span>`;
   document.querySelector('.scene').append(etapesEl);
   etapesEl.querySelector('.atp-stop').addEventListener('click', () => { presenter(); emettreEtat(); });
   const btnRotation = panneau.querySelector('[data-action="rotation"]');
@@ -344,7 +344,7 @@ export async function demarrer(api) {
     btnRotation.setAttribute('aria-pressed', String(rotationVitrine));
     btnRotation.querySelector('span').textContent = rotationVitrine ? 'Arrêter la rotation' : 'Faire tourner';
     btnRotation.querySelector('svg').outerHTML = rotationVitrine ? ICONES.pause : ICONES.tourner;
-    btnRotation.disabled = mode === 'cycle';
+    btnRotation.disabled = mode !== 'presentation';
     btnCycle.querySelector('span').textContent = mode === 'cycle' ? 'Arrêter le cycle' : 'Cycle de lavage';
     btnCycle.setAttribute('aria-pressed', String(mode === 'cycle'));
   }
@@ -564,7 +564,7 @@ export async function demarrer(api) {
     jeton++;   // les séquences en cours s'arrêtent (leurs tweens sont soldés à l'image suivante)
     effacerReperes();
     nettoyerCycle();
-    mode = 'presentation'; etapesEl.hidden = true; document.body.classList.remove('atp-en-cycle');
+    mode = 'presentation'; etapesEl.hidden = true; etapesEl.classList.remove('termine'); document.body.classList.remove('atp-en-cycle');
     construireVitrine();
     majPanneau();
     if (voler) allerVue(cadrer(vitrine, rub.recul ?? 1.35), false, false, 'vue', 1.3, true);
@@ -713,7 +713,7 @@ export async function demarrer(api) {
     if (!rub) return;
     presenter(false);
     const id = ++jeton;
-    mode = 'cycle'; majBoutons();
+    mode = 'cycle'; etapesEl.classList.remove('termine'); majBoutons();
     document.body.classList.add('atp-en-cycle');
     etapesEl.hidden = false;
     effacerReperes();
@@ -822,7 +822,11 @@ export async function demarrer(api) {
       }
       majEtapes('fin');
       dessinerEcran(ecranIhm, 'CYCLE TERMINÉ', ['Charge propre et égouttée'], '#6fbf73');
-      await pause(2.5); verifier(id);
+      // cycle terminé : la scène reste en place, plus rien à arrêter ; « Cycle de lavage » le relance
+      mode = 'termine';
+      etapesEl.classList.add('termine');
+      majBoutons();
+      emettreEtat();
     } catch (e) {
       if (e.message !== 'interrompu') console.error(e);
     }
