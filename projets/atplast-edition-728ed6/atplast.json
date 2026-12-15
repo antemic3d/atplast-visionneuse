@@ -4,7 +4,7 @@
  "modele": "../atplast/atplast.glb",
  "theme": "../atplast/theme.css",
  "module": "../atplast/atplast.js",
- "version": "3",
+ "version": "4",
  "marque": {
   "nomEntreprise": "AT-PLAST",
   "nom": "AT-PLAST",
