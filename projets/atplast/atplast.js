@@ -786,7 +786,7 @@ export async function demarrer(api) {
       await deplacer(3.4, 1.4, id);
       gouttes.actif = true;
       repere(charge, [0.1, -0.15, 0.01], rub.id === 'p410' || rub.id === 'p300' || rub.id === 'euro' ? 'Fond surélevé' : 'Plateaux ajourés', 'Égouttage rapide, pas de rétention', 180, 90);
-      await pause(3.0); verifier(id);
+      await pause(2.2); verifier(id);
       gouttes.actif = false;
       effacerReperes();
       ihmAttente();
