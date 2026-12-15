@@ -4,7 +4,7 @@
  "modele": "../atplast/atplast.glb",
  "theme": "../atplast/theme.css",
  "module": "../atplast/atplast.js",
- "version": "2",
+ "version": "3",
  "marque": {
   "nomEntreprise": "AT-PLAST",
   "nom": "AT-PLAST",
@@ -69,14 +69,14 @@
   "robot": {
    "libelle": "Cellule robot",
    "position": [
-    3.4,
-    2.35,
-    1.3
+    6.3,
+    2.9,
+    1.0
    ],
    "cible": [
-    5,
-    1,
-    -1
+    5.0,
+    0.95,
+    -1.1
    ]
   }
  },

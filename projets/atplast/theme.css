@@ -103,8 +103,10 @@
 .atp-etapes li.en-cours::before { background: var(--jaune); color: var(--nuit); }
 .atp-etapes li.fait { color: var(--bleu); }
 .atp-etapes li.fait::before { content: "✓"; background: var(--bleu); color: #fff; }
-.atp-stop { width: 36px; height: 36px; border-radius: 50%; border: 0; background: var(--nuit); color: var(--jaune); display: grid; place-items: center; flex: none; }
-.atp-stop svg { width: 16px; height: 16px; }
+.atp-stop { height: 36px; padding: 0 14px 0 11px; border-radius: 999px; border: 0; background: var(--nuit); color: #fff; display: flex; align-items: center; gap: 7px;
+  flex: none; font-size: 13.5px; font-weight: 700; }
+.atp-stop svg { width: 14px; height: 14px; fill: var(--jaune); stroke: none; }
+.atp-stop:hover { background: #1b3358; }
 
 /* ---- repères annotés ---- */
 .atp-calque { position: absolute; inset: 0; pointer-events: none; z-index: 3; }

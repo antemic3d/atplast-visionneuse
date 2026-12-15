@@ -332,7 +332,7 @@ export async function demarrer(api) {
   document.querySelector('.scene').append(panneau);
   const etapesEl = document.createElement('nav');
   etapesEl.className = 'atp-etapes verre'; etapesEl.hidden = true; etapesEl.setAttribute('aria-label', 'Étapes du cycle');
-  etapesEl.innerHTML = `<ol></ol><button class="atp-stop" aria-label="Arrêter le cycle">${ICONES.stop}</button>`;
+  etapesEl.innerHTML = `<ol></ol><button class="atp-stop" title="Arrêter le cycle et revenir au produit">${ICONES.stop}<span>Arrêter</span></button>`;
   document.querySelector('.scene').append(etapesEl);
   etapesEl.querySelector('.atp-stop').addEventListener('click', () => { presenter(); emettreEtat(); });
   const btnRotation = panneau.querySelector('[data-action="rotation"]');
@@ -726,7 +726,8 @@ export async function demarrer(api) {
       majEtapes('scan');
       allerVue('ligne', false, false, 'vue', 1.4, true);
       await deplacer(-3.2, 3.0, id);
-      allerVue({ position: B(-2.55, -1.35, 1.35).toArray(), cible: B(-3.25, -0.15, 1.0).toArray(), brute: true }, false, false, 'vue', 1.0, true);
+      // plan large : le panier et l'écran du lecteur (résultat de la lecture) sont dans le cadre
+      allerVue({ position: B(-2.55, -1.75, 1.5).toArray(), cible: B(-3.4, -0.3, 1.12).toArray(), brute: true }, false, false, 'vue', 1.0, true);
       await pause(0.8); verifier(id);
       if (charge.userData.etiquette) {
         repere(charge, [0, -0.2, 0.09], `Lecture : ${charge.userData.etiquette}`, 'Sans manipulation du panier', 230, 30);
@@ -750,7 +751,7 @@ export async function demarrer(api) {
       await porte(L.porteE, false, id);
       // 3. lavage : rotation complète si la charge est fermée, oscillation sinon
       majEtapes('lavage');
-      allerVue({ position: B(0.35, -1.15, 1.25).toArray(), cible: B(0, 0, 0.98).toArray(), brute: true }, false, false, 'vue', 1.2, true);
+      allerVue({ position: B(0.55, -1.45, 1.32).toArray(), cible: B(0, 0, 0.98).toArray(), brute: true }, false, false, 'vue', 1.2, true);
       await tween(0.8, (k) => opaciteFacade(1 - 0.88 * k)); verifier(id);
       const py0 = base.presseur.y, py1 = Math.min(py0, (ZC + H) - 0.97 + 0.016);
       await tween(0.6, (k) => { L.presseur.position.y = py0 + (py1 - py0) * k; }); verifier(id);
@@ -792,28 +793,31 @@ export async function demarrer(api) {
       // 5. dépose robotisée (plateaux MODUL autoporteurs)
       if (rub.id === 'modul') {
         majEtapes('robot');
-        allerVue('robot', false, false, 'vue', 1.3, true);
+        allerVue({ position: B(6.3, -1.0, 2.9).toArray(), cible: B(5.0, 1.1, 0.95).toArray(), brute: true }, false, false, 'vue', 1.3, true);
         await deplacer(4.35, 1.3, id);
         const plateaux = [];
         charge.traverse((o) => { if (o.userData.plateau !== undefined) plateaux.push(o); });
-        plateaux.sort((a, b) => b.userData.plateau - a.userData.plateau);
-        const haut = plateaux[0];
-        const zHaut = ZC + 0.072 * haut.userData.plateau + 0.03;
-        const prise = [4.35, 0, zHaut], depot = [5.6, 2.0, 0.88];
+        plateaux.sort((a, b) => b.userData.plateau - a.userData.plateau);   // du haut vers le bas
         let q = ik(ROBOT_REPOS);
         const allerA = async (T, serre, d) => { const a = q.slice(), b = ik(T); await tween(d, (k) => { q = a.map((v, i) => v + (b[i] - v) * k); poserRobot(q, serre); }); verifier(id); };
-        await allerA([prise[0], prise[1], prise[2] + 0.25], false, 1.1);
-        await allerA(prise, false, 0.7);
-        poserRobot(q, true); await pause(0.25); verifier(id);
-        L.tcp.attach(haut);
-        repere(haut, [0.12, -0.08, 0.03], 'Plateau positionné avec précision', 'Prise robot sans reprise manuelle', 200, -120);
-        await allerA([prise[0], prise[1], prise[2] + 0.3], true, 0.8);
-        await allerA([depot[0], depot[1], depot[2] + 0.3], true, 1.8);
-        await allerA(depot, true, 0.8);
-        monde.attach(haut); robotDepose.push(haut);
-        poserRobot(q, false); await pause(0.3); verifier(id);
-        if (plateaux.length > 1) repere(plateaux[1], [-0.17, -0.09, 0.02], 'Autoporteur : plus besoin de panier', 'Même support de l’usinage au contrôle', -200, 90);
-        await allerA([depot[0], depot[1], depot[2] + 0.3], false, 0.7);
+        const depot = [5.6, 2.0, 0.88];
+        for (let n = 0; n < plateaux.length; n++) {   // plateau par plateau, restitués empilés sur la table
+          const p = plateaux[n];
+          const prise = [4.35, 0, ZC + 0.072 * p.userData.plateau + 0.03];
+          const pose = [depot[0], depot[1], depot[2] + 0.072 * n];
+          await allerA([prise[0], prise[1], prise[2] + 0.25], false, n ? 0.8 : 1.1);
+          await allerA(prise, false, 0.6);
+          poserRobot(q, true); await pause(0.2); verifier(id);
+          L.tcp.attach(p);
+          if (n === 0) repere(p, [0.12, -0.08, 0.03], 'Plateau positionné avec précision', 'Prise robot sans reprise manuelle', 200, -120);
+          await allerA([prise[0], prise[1], prise[2] + 0.3], true, 0.6);
+          await allerA([pose[0], pose[1], pose[2] + 0.3], true, 1.4);
+          await allerA(pose, true, 0.6);
+          monde.attach(p); robotDepose.push(p);
+          poserRobot(q, false); await pause(0.2); verifier(id);
+          if (n === 0) { effacerReperes(); repere(p, [-0.17, -0.09, 0.03], 'Autoporteur : plus besoin de panier', 'Même support de l\u2019usinage au contrôle', -200, 90); }
+          await allerA([pose[0], pose[1], pose[2] + 0.3], false, 0.5);
+        }
         await allerA(ROBOT_REPOS, false, 1.0);
       }
       majEtapes('fin');
